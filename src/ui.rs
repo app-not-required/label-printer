@@ -15,7 +15,11 @@ extern "C" {
         scale: u8,
         family: &str,
     ) -> Array;
-    fn photo(w: usize, h: usize, dither: bool, darkness: u8) -> Array;
+    fn compose(w: usize, h: usize, items_json: &str) -> Array;
+    #[wasm_bindgen(js_name=syncCanvas)]
+    fn sync_canvas(items_json: &str, w: usize, h: usize, selected: u32);
+    #[wasm_bindgen(js_name=initCanvas)]
+    fn init_canvas(on_select: Function, on_rect: Function, on_key: Function);
     fn fonts() -> Array;
     fn transport() -> String;
     fn nickname(driver: &str, id: &str) -> String;
@@ -23,8 +27,282 @@ extern "C" {
     fn save_nickname(driver: &str, id: &str, value: &str) -> bool;
     #[wasm_bindgen(js_namespace=images,js_name=listen)]
     fn listen_images(update: Function);
+    #[wasm_bindgen(js_namespace=images,js_name=remove)]
+    fn remove_image(id: u32);
     #[wasm_bindgen(js_namespace=images,js_name=clear)]
-    fn clear_image();
+    fn clear_images();
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Text,
+    Image,
+    Qr,
+}
+
+#[derive(Clone, PartialEq)]
+struct CanvasItem {
+    id: u32,
+    kind: Kind,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    rotate: u16,
+    invert: bool,
+    // Text
+    text: String,
+    family: String,
+    bold: bool,
+    align: u8,
+    valign: u8,
+    scale: u8,
+    padding: u8,
+    // Image
+    image_id: u32,
+    filename: String,
+    fit_fill: bool,
+    zoom: u16,
+    pan_x: i8,
+    pan_y: i8,
+    dither: bool,
+    darkness: u8,
+    // QR
+    qr_ecc: &'static str,
+}
+
+impl CanvasItem {
+    fn text(id: u32, content: &str, x: f64, y: f64, w: f64, h: f64) -> Self {
+        Self {
+            id,
+            kind: Kind::Text,
+            x,
+            y,
+            w,
+            h,
+            rotate: 0,
+            invert: false,
+            text: content.to_owned(),
+            family: "Roboto".to_owned(),
+            bold: true,
+            align: 1,
+            valign: 1,
+            scale: 100,
+            padding: 0,
+            image_id: 0,
+            filename: String::new(),
+            fit_fill: true,
+            zoom: 100,
+            pan_x: 0,
+            pan_y: 0,
+            dither: true,
+            darkness: 50,
+            qr_ecc: "L",
+        }
+    }
+
+    fn image(id: u32, x: f64, y: f64, w: f64, h: f64) -> Self {
+        Self {
+            kind: Kind::Image,
+            text: String::new(),
+            ..Self::text(id, "", x, y, w, h)
+        }
+    }
+
+    fn qr(id: u32, content: &str, x: f64, y: f64, w: f64, h: f64) -> Self {
+        Self {
+            kind: Kind::Qr,
+            text: content.to_owned(),
+            ..Self::text(id, "", x, y, w, h)
+        }
+    }
+
+    fn chip_label(&self) -> String {
+        match self.kind {
+            Kind::Text => {
+                let first = self.text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+                if first.is_empty() {
+                    "Text".to_owned()
+                } else {
+                    let short: String = first.chars().take(12).collect();
+                    if first.chars().count() > 12 {
+                        format!("{short}…")
+                    } else {
+                        short
+                    }
+                }
+            }
+            Kind::Image => {
+                if self.filename.is_empty() {
+                    "Image".to_owned()
+                } else {
+                    let short: String = self.filename.chars().take(12).collect();
+                    if self.filename.chars().count() > 12 {
+                        format!("{short}…")
+                    } else {
+                        short
+                    }
+                }
+            }
+            Kind::Qr => "QR".to_owned(),
+        }
+    }
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn items_to_json(items: &[CanvasItem]) -> String {
+    let mut out = String::from("[");
+    for (i, it) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let kind = match it.kind {
+            Kind::Text => "text",
+            Kind::Image => "image",
+            Kind::Qr => "qr",
+        };
+        let fit = if it.fit_fill { "fill" } else { "fit" };
+        out.push_str(&format!(
+            "{{\"id\":{},\"kind\":\"{}\",\"x\":{:.5},\"y\":{:.5},\"w\":{:.5},\"h\":{:.5},\
+             \"rotate\":{},\"invert\":{},\"text\":{},\"family\":{},\"bold\":{},\"align\":{},\
+             \"valign\":{},\"scale\":{},\"padding\":{},\"imageId\":{},\"fit\":\"{}\",\
+             \"zoom\":{},\"panX\":{},\"panY\":{},\"dither\":{},\"darkness\":{},\"ecc\":\"{}\"}}",
+            it.id,
+            kind,
+            it.x,
+            it.y,
+            it.w,
+            it.h,
+            it.rotate,
+            it.invert,
+            json_escape(&it.text),
+            json_escape(&it.family),
+            it.bold,
+            it.align,
+            it.valign,
+            it.scale,
+            it.padding,
+            it.image_id,
+            fit,
+            it.zoom,
+            it.pan_x,
+            it.pan_y,
+            it.dither,
+            it.darkness,
+            it.qr_ecc
+        ));
+    }
+    out.push(']');
+    out
+}
+
+fn smart_place_and_push(
+    list: &mut Vec<CanvasItem>,
+    mut new_item: CanvasItem,
+    label_w: usize,
+    label_h: usize,
+) -> u32 {
+    let id = new_item.id;
+    let gap_x = (4.0 / label_w.max(1) as f64).min(0.03);
+    let gap_y = (4.0 / label_h.max(1) as f64).min(0.05);
+    let square_w = (label_h as f64 / label_w.max(1) as f64).clamp(0.24, 0.44);
+
+    if list.len() == 1 && list[0].w >= 0.88 && list[0].h >= 0.88 {
+        match new_item.kind {
+            Kind::Image | Kind::Qr => {
+                // Place new Image/QR on the left and shrink existing element cleanly to the right.
+                list[0].x = square_w + gap_x;
+                list[0].y = 0.0;
+                list[0].w = (1.0 - square_w - gap_x).max(0.2);
+                list[0].h = 1.0;
+                new_item.x = 0.0;
+                new_item.y = 0.0;
+                new_item.w = square_w;
+                new_item.h = 1.0;
+            }
+            Kind::Text => {
+                // Split vertically into Title (top) + Subtitle (bottom) using full width.
+                let top_h = (0.54 - gap_y / 2.0).max(0.3);
+                list[0].x = 0.0;
+                list[0].y = 0.0;
+                list[0].w = 1.0;
+                list[0].h = top_h;
+                new_item.x = 0.0;
+                new_item.y = top_h + gap_y;
+                new_item.w = 1.0;
+                new_item.h = (1.0 - new_item.y).max(0.25);
+            }
+        }
+    } else {
+        match new_item.kind {
+            Kind::Image | Kind::Qr => {
+                if let Some((idx, _)) = list
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.w.total_cmp(&b.1.w))
+                    .filter(|(_, it)| it.w >= square_w + gap_x + 0.18)
+                {
+                    let host = &mut list[idx];
+                    host.w -= square_w + gap_x;
+                    new_item.x = host.x + host.w + gap_x;
+                    new_item.y = host.y;
+                    new_item.w = square_w;
+                    new_item.h = host.h;
+                } else {
+                    new_item.x = ((1.0 - square_w) / 2.0).clamp(0.0, 1.0 - square_w);
+                    new_item.y = 0.0;
+                    new_item.w = square_w;
+                    new_item.h = 1.0;
+                }
+            }
+            Kind::Text => {
+                if let Some((idx, _)) = list
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| (a.1.w * a.1.h).total_cmp(&(b.1.w * b.1.h)))
+                    .filter(|(_, it)| it.h >= 0.55)
+                {
+                    let host = &mut list[idx];
+                    let top_h = (host.h * 0.52 - gap_y / 2.0).max(0.24);
+                    let orig_y = host.y;
+                    let orig_h = host.h;
+                    let orig_x = host.x;
+                    let orig_w = host.w;
+                    host.h = top_h;
+                    new_item.x = orig_x;
+                    new_item.y = orig_y + top_h + gap_y;
+                    new_item.w = orig_w;
+                    new_item.h = (orig_y + orig_h - new_item.y).max(0.22);
+                } else {
+                    new_item.x = 0.08;
+                    new_item.y = 0.52;
+                    new_item.w = 0.84;
+                    new_item.h = 0.44;
+                }
+            }
+        }
+    }
+    list.push(new_item);
+    id
 }
 
 #[derive(Clone, PartialEq)]
@@ -70,9 +348,14 @@ fn icon(name: &str) -> Element {
         "left" => "M4 5h16M4 10h10M4 15h16M4 20h10",
         "right" => "M4 5h16M10 10h10M4 15h16M10 20h10",
         "center" => "M4 5h16M7 10h10M4 15h16M7 20h10",
+        "fill" => "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+        "rotate" => "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
+        "invert" => "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 0v18",
+        "plus" => "M12 5v14M5 12h14",
+        "trash" => "M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13",
         _ => "M6 6l12 12-6 4V2l6 4L6 18",
     };
-    rsx! { svg { width:"19",height:"19",view_box:"0 0 24 24", fill:"none",stroke:"currentColor",stroke_width:"1.85",stroke_linecap:"round",stroke_linejoin:"round","aria-hidden":"true",path{d:"{path}"} } }
+    rsx! { svg { width:"18",height:"18",view_box:"0 0 24 24", fill:"none",stroke:"currentColor",stroke_width:"1.85",stroke_linecap:"round",stroke_linejoin:"round","aria-hidden":"true",path{d:"{path}"} } }
 }
 
 #[component]
@@ -221,36 +504,126 @@ pub fn App() -> Element {
     let mut message = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut test = use_signal(|| false);
-    let mut text = use_signal(|| "Coffee beans".to_owned());
-    let mut family = use_signal(|| "Roboto".to_owned());
-    let mut bold = use_signal(|| true);
-    let mut align = use_signal(|| 1u8);
-    let mut scale = use_signal(|| 100u8);
-    let mut image_mode = use_signal(|| false);
-    let mut filename = use_signal(String::new);
+
+    let mut items = use_signal(|| vec![CanvasItem::text(1, "Coffee beans", 0.0, 0.0, 1.0, 1.0)]);
+    let mut selected_id = use_signal(|| 1u32);
+    let mut next_id = use_signal(|| 2u32);
     let mut image_error = use_signal(String::new);
-    let mut dither = use_signal(|| true);
-    let mut darkness = use_signal(|| 50u8);
+    let mut canvas_dims = use_signal(|| (280usize, 88usize));
+
     let mut continuous = use_signal(|| false);
     let mut label_index = use_signal(|| None::<usize>);
     let mut tape_index = use_signal(|| None::<usize>);
     let driver = DRIVERS[profile()];
+
     use_effect(move || {
         let d = DRIVERS[profile()];
         continuous.set(d.labels.is_empty());
         label_index.set(None);
         tape_index.set(None);
     });
+
+    // Listen for file picker and drag-and-drop image events from JS.
     use_hook(move || {
-        let update =
-            Closure::<dyn FnMut(String, String)>::new(move |name: String, error: String| {
+        let update = Closure::<dyn FnMut(u32, String, u32, u32, String, String)>::new(
+            move |img_id: u32, name: String, _nw: u32, _nh: u32, error: String, origin: String| {
                 test.set(false);
-                image_mode.set(true);
-                filename.set(name);
-                image_error.set(error);
                 message.set(String::new());
-            });
+                image_error.set(error.clone());
+                if !error.is_empty() || img_id == 0 {
+                    return;
+                }
+                let (lw, lh) = canvas_dims();
+                let mut list = items.write();
+                let cur_sel = selected_id();
+                if let Some(existing) = list
+                    .iter_mut()
+                    .find(|it| it.id == cur_sel && it.kind == Kind::Image)
+                {
+                    if existing.image_id != 0 {
+                        remove_image(existing.image_id);
+                    }
+                    existing.image_id = img_id;
+                    existing.filename = name;
+                    return;
+                }
+                if origin == "drop"
+                    && list.len() == 1
+                    && list[0].kind == Kind::Text
+                    && list[0].text.trim().is_empty()
+                {
+                    let id = list[0].id;
+                    let mut el = CanvasItem::image(id, 0.0, 0.0, 1.0, 1.0);
+                    el.image_id = img_id;
+                    el.filename = name;
+                    list[0] = el;
+                    selected_id.set(id);
+                    return;
+                }
+                let id = next_id();
+                next_id.set(id + 1);
+                let mut el = CanvasItem::image(id, 0.0, 0.0, 1.0, 1.0);
+                el.image_id = img_id;
+                el.filename = name;
+                let placed = smart_place_and_push(&mut list, el, lw, lh);
+                selected_id.set(placed);
+            },
+        );
         listen_images(update.into_js_value().unchecked_into());
+
+        // Interactive drag, resize, snapping and keyboard nudging on `.canvas-overlay`.
+        let on_select = Closure::<dyn FnMut(u32)>::new(move |id: u32| {
+            selected_id.set(id);
+            image_error.set(String::new());
+        });
+        let on_rect = Closure::<dyn FnMut(u32, f64, f64, f64, f64)>::new(
+            move |id: u32, x: f64, y: f64, w: f64, h: f64| {
+                let mut list = items.write();
+                if let Some(it) = list.iter_mut().find(|it| it.id == id) {
+                    it.x = x;
+                    it.y = y;
+                    it.w = w;
+                    it.h = h;
+                }
+                message.set(String::new());
+                test.set(false);
+            },
+        );
+        let on_key = Closure::<dyn FnMut(String, i32, i32)>::new(
+            move |action: String, dx: i32, dy: i32| {
+                let (lw, lh) = canvas_dims();
+                let cur = selected_id();
+                if action == "nudge" {
+                    let mut list = items.write();
+                    if let Some(it) = list.iter_mut().find(|it| it.id == cur) {
+                        let nx = (it.x + dx as f64 / lw.max(1) as f64).clamp(0.0, 1.0 - it.w);
+                        let ny = (it.y + dy as f64 / lh.max(1) as f64).clamp(0.0, 1.0 - it.h);
+                        it.x = nx;
+                        it.y = ny;
+                    }
+                    message.set(String::new());
+                } else if action == "delete" {
+                    let mut list = items.write();
+                    if list.len() > 1 {
+                        if let Some(pos) = list.iter().position(|it| it.id == cur) {
+                            let removed = list.remove(pos);
+                            if removed.image_id != 0 {
+                                remove_image(removed.image_id);
+                            }
+                            if let Some(first) = list.first() {
+                                selected_id.set(first.id);
+                            }
+                        }
+                        message.set(String::new());
+                    }
+                }
+            },
+        );
+        init_canvas(
+            on_select.into_js_value().unchecked_into(),
+            on_rect.into_js_value().unchecked_into(),
+            on_key.into_js_value().unchecked_into(),
+        );
     });
 
     let tape = driver.labels.is_empty() || (!driver.tape.is_empty() && continuous());
@@ -259,45 +632,73 @@ pub fn App() -> Element {
     } else {
         (driver.labels, driver.default_label, label_index)
     };
-    let selected = index()
+    let selected_size = index()
         .filter(|&i| i < sizes.len())
         .unwrap_or(default_index);
-    let (length, width) = sizes[selected];
+    let (length, width) = sizes[selected_size];
     let stock = Stock {
         length,
         width,
         continuous: tape,
     };
     let (w, h) = (driver.dimensions)(stock);
+    if canvas_dims() != (w, h) {
+        canvas_dims.set((w, h));
+    }
     let dpi = driver.dpi;
     let ratio = length as f64 / width as f64;
     let percent_w = (w as f64 * 2540. / dpi as f64 / length as f64).min(100.);
     let percent_h = (h as f64 * 2540. / dpi as f64 / width as f64).min(100.);
-    let clean = text().trim().to_owned();
+
+    let current_items = items();
+    let active_id = current_items
+        .iter()
+        .find(|it| it.id == selected_id())
+        .map(|it| it.id)
+        .unwrap_or_else(|| current_items.first().map(|it| it.id).unwrap_or(1));
+    let active_item = current_items
+        .iter()
+        .find(|it| it.id == active_id)
+        .cloned();
+
+    let items_json = items_to_json(&current_items);
+    sync_canvas(&items_json, w, h, active_id);
+
     let test_title = printer()
         .map(|p| format!("{} {}", p.name, p.suffix()))
         .unwrap_or_default();
-    let art = if test() {
-        render(&test_title, w, h, true, 1, 100, "Roboto")
-    } else if image_mode() {
-        photo(w, h, dither(), darkness())
+    let (png, pixels, compose_warning) = if test() {
+        let art = render(&test_title, w, h, true, 1, 100, "Roboto");
+        (
+            art.get(0).as_string().unwrap(),
+            Uint8Array::new(&art.get(1)).to_vec(),
+            String::new(),
+        )
     } else {
-        render(&clean, w, h, bold(), align(), scale(), &family())
+        let art = compose(w, h, &items_json);
+        (
+            art.get(0).as_string().unwrap(),
+            Uint8Array::new(&art.get(1)).to_vec(),
+            art.get(2).as_string().unwrap_or_default(),
+        )
     };
-    let png = art.get(0).as_string().unwrap();
-    let pixels = Uint8Array::new(&art.get(1)).to_vec();
+
     let empty = !pixels.contains(&1);
+    let any_loaded_image = current_items
+        .iter()
+        .any(|it| it.kind == Kind::Image && it.image_id != 0);
     let validation = if test() {
         String::new()
-    } else if image_mode() && !image_error().is_empty() {
+    } else if !image_error().is_empty() {
         image_error()
-    } else if empty && image_mode() && !filename().is_empty() {
+    } else if !compose_warning.is_empty() {
+        compose_warning
+    } else if empty && any_loaded_image {
         "No dark pixels. Increase darkness or try a different image.".to_owned()
-    } else if empty && !image_mode() && !clean.is_empty() {
-        "Shorten the text or choose a longer label.".to_owned()
     } else {
         String::new()
     };
+
     let mac = driver.transport.mac.filter(|_| transport() == "mac");
     let can_print = mac.is_some() || printer().is_some();
     let printing = busy() && can_print;
@@ -316,15 +717,39 @@ pub fn App() -> Element {
         .collect::<Vec<_>>();
     let alt = if test() {
         test_title
-    } else if image_mode() {
-        filename()
     } else {
-        clean
+        active_item
+            .as_ref()
+            .map(|it| it.chip_label())
+            .unwrap_or_else(|| "Label".to_owned())
     };
+    let (sel_dots_w, sel_dots_h) = active_item
+        .as_ref()
+        .map(|it| {
+            let rx = (it.x * w as f64).round() as usize;
+            let ry = (it.y * h as f64).round() as usize;
+            let rx2 = ((it.x + it.w) * w as f64).round().max((rx + 1) as f64) as usize;
+            let ry2 = ((it.y + it.h) * h as f64).round().max((ry + 1) as f64) as usize;
+            (rx2.min(w).saturating_sub(rx), ry2.min(h).saturating_sub(ry))
+        })
+        .unwrap_or((w, h));
+
     let mut changed = move || {
         message.set(String::new());
+        image_error.set(String::new());
         test.set(false);
     };
+
+    let mut update_active = move |f: &dyn Fn(&mut CanvasItem)| {
+        let mut list = items.write();
+        if let Some(it) = list.iter_mut().find(|it| it.id == active_id) {
+            f(it);
+        }
+        changed();
+    };
+
+    let multi = current_items.len() > 1;
+
     rsx! {
         header {
             div {class:"bar",
@@ -337,24 +762,53 @@ pub fn App() -> Element {
                     "Labelpress"
                 }
                 button {class:"reset",disabled:busy(),onclick:move |_|{
-                    clear_image();image_mode.set(false);filename.set(String::new());image_error.set(String::new());
-                    dither.set(true);darkness.set(50);
-                    text.set("Coffee beans".into());family.set("Roboto".into());
-                    scale.set(100);bold.set(true);align.set(1);
-                    continuous.set(driver.labels.is_empty());label_index.set(None);tape_index.set(None); changed();
+                    clear_images();
+                    items.set(vec![CanvasItem::text(1, "Coffee beans", 0.0, 0.0, 1.0, 1.0)]);
+                    selected_id.set(1);
+                    next_id.set(2);
+                    continuous.set(driver.labels.is_empty());
+                    label_index.set(None);
+                    tape_index.set(None);
+                    changed();
                 },"Reset"}
             }
         }
         main {
             div {class:"editor","inert":if busy(){Some("")}else{None},
                 section {class:"stage","aria-label":"Label preview",
-                    div {class:"spec","{w} × {h} dots · {dpi} dpi"}
-                    div {class:"paper-zone",div {class:"paper",class:if tape {"tape"},
-                        style:"--ratio:{ratio};--paper:{length};",
-                        img {src:"{png}",alt:"Label preview: {alt}",draggable:"false",style:"width:{percent_w}%;height:{percent_h}%"}
-                        span {class:"measure horiz","{length} mm"}
-                        span {class:"measure vert","{width} mm"}
-                    }}
+                    div {class:"spec",
+                        span {"{w} × {h} dots · {dpi} dpi"}
+                        if !test() {
+                            span {class:"box-meta","Box {sel_dots_w} × {sel_dots_h}"}
+                        }
+                    }
+                    div {class:"paper-zone",
+                        div {class:"paper",class:if tape {"tape"},
+                            style:"--ratio:{ratio};--paper:{length};",
+                            img {src:"{png}",alt:"Label preview: {alt}",draggable:"false",style:"width:{percent_w}%;height:{percent_h}%"}
+                            if !test() {
+                                div {class:"canvas-overlay",style:"width:{percent_w}%;height:{percent_h}%",
+                                    for it in current_items.iter() {
+                                        div {
+                                            key:"{it.id}",
+                                            class:if it.id == active_id {"el-box selected"} else {"el-box"},
+                                            "data-id":"{it.id}",
+                                            style:"left:{it.x * 100.0:.3}%;top:{it.y * 100.0:.3}%;width:{it.w * 100.0:.3}%;height:{it.h * 100.0:.3}%;",
+                                            if it.id == active_id {
+                                                for dir in ["nw","n","ne","e","se","s","sw","w"] {
+                                                    span {class:"handle h-{dir}","data-dir":"{dir}"}
+                                                }
+                                            }
+                                        }
+                                    }
+                                    div {class:"guide guide-v"}
+                                    div {class:"guide guide-h"}
+                                }
+                            }
+                            span {class:"measure horiz","{length} mm"}
+                            span {class:"measure vert","{width} mm"}
+                        }
+                    }
                     div {class:"drop-hint","Drop an image here"}
                 }
                 if test() {
@@ -363,60 +817,299 @@ pub fn App() -> Element {
                         button {class:"link",onclick:move |_|changed(),"Back to design"}
                     }
                 } else {
-                    div {class:"composer",
-                        div {class:"line",
-                            div {class:"tabs",role:"group","aria-label":"Label content",
-                                for (i,tab) in ["Text","Image"].into_iter().enumerate(){
-                                    button {"aria-pressed":image_mode()==(i==1),onclick:move |_|{image_mode.set(i==1);changed();},"{tab}"}
+                    div {class:"canvas-bar",
+                        div {class:"layers",role:"group","aria-label":"Label elements",
+                            for it in current_items.iter() {
+                                {
+                                    let id = it.id;
+                                    let chip = it.chip_label();
+                                    let is_sel = id == active_id;
+                                    let kind_tag = match it.kind {
+                                        Kind::Text => "T",
+                                        Kind::Image => "IMG",
+                                        Kind::Qr => "QR",
+                                    };
+                                    rsx! {
+                                        div {key:"{id}",class:if is_sel {"chip selected"} else {"chip"},
+                                            button {class:"chip-main","aria-pressed":is_sel,onclick:move |_|{
+                                                selected_id.set(id);
+                                                image_error.set(String::new());
+                                            },
+                                                span {class:"chip-tag","{kind_tag}"}
+                                                span {class:"chip-name","{chip}"}
+                                            }
+                                            if multi {
+                                                button {class:"chip-del","aria-label":"Remove {chip}",title:"Remove",onclick:move |_|{
+                                                    let mut list = items.write();
+                                                    if list.len() > 1 {
+                                                        if let Some(pos) = list.iter().position(|x| x.id == id) {
+                                                            let removed = list.remove(pos);
+                                                            if removed.image_id != 0 { remove_image(removed.image_id); }
+                                                            if active_id == id {
+                                                                if let Some(first) = list.first() { selected_id.set(first.id); }
+                                                            }
+                                                        }
+                                                    }
+                                                    changed();
+                                                },"×"}
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                            if !image_mode(){
+                        }
+                        div {class:"add-bar",role:"group","aria-label":"Add element",
+                            button {class:"add-btn",onclick:move |_|{
+                                let id = next_id();
+                                next_id.set(id + 1);
+                                let el = CanvasItem::text(id, "Subtitle", 0.0, 0.0, 1.0, 1.0);
+                                let placed = smart_place_and_push(&mut items.write(), el, w, h);
+                                selected_id.set(placed);
+                                changed();
+                            }, {icon("plus")} "Text"}
+                            button {class:"add-btn",onclick:move |_|{
+                                let id = next_id();
+                                next_id.set(id + 1);
+                                let el = CanvasItem::image(id, 0.0, 0.0, 1.0, 1.0);
+                                let placed = smart_place_and_push(&mut items.write(), el, w, h);
+                                selected_id.set(placed);
+                                changed();
+                            }, {icon("plus")} "Image"}
+                            button {class:"add-btn",onclick:move |_|{
+                                let id = next_id();
+                                next_id.set(id + 1);
+                                let el = CanvasItem::qr(id, "https://app-not-required.github.io/label-printer/", 0.0, 0.0, 1.0, 1.0);
+                                let placed = smart_place_and_push(&mut items.write(), el, w, h);
+                                selected_id.set(placed);
+                                changed();
+                            }, {icon("plus")} "QR"}
+                        }
+                    }
+
+                    if let Some(item) = active_item {
+                        div {class:"composer",
+                            div {class:"line",
                                 div {class:"tools",
-                                    button {"aria-label":"Bold",title:"Bold","aria-pressed":bold(),onclick:move |_|{bold.toggle();changed();},strong {"B"}}
-                                    for (i,key) in ["left","center","right"].into_iter().enumerate(){
-                                        button {"aria-label":"Align {key}",title:"Align {key}","aria-pressed":align()==i as u8,
-                                            onclick:move |_|{align.set(i as u8);changed();},{icon(key)}}
+                                    if item.kind == Kind::Text {
+                                        button {"aria-label":"Bold",title:"Bold","aria-pressed":item.bold,
+                                            onclick:move |_| update_active(&|it| it.bold = !it.bold),
+                                            strong {"B"}
+                                        }
+                                        for (i,key) in ["left","center","right"].into_iter().enumerate() {
+                                            button {"aria-label":"Align {key}",title:"Align {key}","aria-pressed":item.align == i as u8,
+                                                onclick:move |_| update_active(&|it| it.align = i as u8),
+                                                {icon(key)}
+                                            }
+                                        }
+                                    }
+                                    button {
+                                        "aria-label":"Fill label",
+                                        title:"Fill entire printable area",
+                                        "aria-pressed":item.x <= 0.001 && item.y <= 0.001 && item.w >= 0.999 && item.h >= 0.999,
+                                        onclick:move |_| update_active(&|it| { it.x = 0.0; it.y = 0.0; it.w = 1.0; it.h = 1.0; }),
+                                        {icon("fill")} span {class:"tool-lbl","Fill"}
+                                    }
+                                    if item.kind != Kind::Qr {
+                                        button {
+                                            "aria-label":"Rotate 90°",
+                                            title:"Rotate 90°",
+                                            "aria-pressed":item.rotate != 0,
+                                            onclick:move |_| update_active(&|it| it.rotate = (it.rotate + 90) % 360),
+                                            {icon("rotate")}
+                                            if item.rotate != 0 { span {class:"tool-lbl","{item.rotate}°"} }
+                                        }
+                                    } else {
+                                        button {
+                                            "aria-label":"Square fit",
+                                            title:"Snap to square aspect ratio",
+                                            onclick:move |_| {
+                                                let sq_w = (h as f64 / w.max(1) as f64).clamp(0.15, 1.0);
+                                                update_active(&|it| {
+                                                    let cx = it.x + it.w / 2.0;
+                                                    it.w = sq_w;
+                                                    it.h = 1.0;
+                                                    it.y = 0.0;
+                                                    it.x = (cx - sq_w / 2.0).clamp(0.0, 1.0 - sq_w);
+                                                });
+                                            },
+                                            span {class:"tool-lbl","Square"}
+                                        }
+                                    }
+                                    button {
+                                        "aria-label":"Invert colors",
+                                        title:"White on black",
+                                        "aria-pressed":item.invert,
+                                        onclick:move |_| update_active(&|it| it.invert = !it.invert),
+                                        {icon("invert")}
                                     }
                                 }
-                            } else if !filename().is_empty(){
-                                button {class:"link",onclick:move |_|{clear_image();filename.set(String::new());changed();},"Remove image"}
+                                div {class:"tools-right",
+                                    if item.kind == Kind::Image && item.image_id != 0 {
+                                        button {class:"link",onclick:move |_|{
+                                            let old = item.image_id;
+                                            update_active(&|it| { it.image_id = 0; it.filename.clear(); });
+                                            remove_image(old);
+                                        },"Remove image"}
+                                    }
+                                }
                             }
+
+                            match item.kind {
+                                Kind::Text => rsx! {
+                                    textarea {
+                                        id:"text",
+                                        "aria-label":"Label text",
+                                        rows:"2",
+                                        maxlength:"200",
+                                        autocomplete:"off",
+                                        placeholder:"Label text (Enter for new line)",
+                                        value:"{item.text}",
+                                        oninput:move |e| {
+                                            let v = e.value();
+                                            update_active(&|it| it.text = v.clone());
+                                        }
+                                    }
+                                    div {class:"adjust three",
+                                        div {
+                                            label {r#for:"family","Font"}
+                                            select {id:"family",value:"{item.family}",
+                                                onchange:move |e|{
+                                                    let v = e.value();
+                                                    update_active(&|it| it.family = v.clone());
+                                                },
+                                                for f in font_names {
+                                                    option {value:"{f}",selected:f == item.family,style:"font-family:'{f}'","{f}"}
+                                                }
+                                            }
+                                        }
+                                        div {
+                                            div {class:"line",label {r#for:"scale","Text size"} output {"for":"scale","{item.scale}%"}}
+                                            input {id:"scale",r#type:"range",min:"20",max:"100",step:"5",value:"{item.scale}",
+                                                oninput:move |e|{
+                                                    let v = e.value().parse().unwrap_or(100);
+                                                    update_active(&|it| it.scale = v);
+                                                }
+                                            }
+                                        }
+                                        div {
+                                            div {class:"line",label {r#for:"padding","Margin"} output {"for":"padding","{item.padding} px"}}
+                                            input {id:"padding",r#type:"range",min:"0",max:"12",step:"1",value:"{item.padding}",
+                                                oninput:move |e|{
+                                                    let v = e.value().parse().unwrap_or(0);
+                                                    update_active(&|it| it.padding = v);
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                Kind::Image => rsx! {
+                                    label {class:"upload",
+                                        input {id:"file",r#type:"file",accept:"image/png,image/jpeg,image/webp,image/bmp,image/gif","aria-label":"Choose image"}
+                                        if item.filename.is_empty() {
+                                            strong {"Choose image"} span {"or drop it here"}
+                                        } else {
+                                            span {"{item.filename}"} strong {"Replace"}
+                                        }
+                                    }
+                                    div {class:"adjust three",
+                                        div {
+                                            label {r#for:"fit","Framing"}
+                                            select {id:"fit",value:if item.fit_fill {"fill"} else {"fit"},
+                                                onchange:move |e|{
+                                                    let fill = e.value() == "fill";
+                                                    update_active(&|it| it.fit_fill = fill);
+                                                },
+                                                option {value:"fill","Fill (crop)"}
+                                                option {value:"fit","Fit (whole)"}
+                                            }
+                                        }
+                                        div {
+                                            label {r#for:"conversion","Black and white"}
+                                            select {id:"conversion",value:if item.dither {"dither"} else {"threshold"},
+                                                onchange:move |e|{
+                                                    let d = e.value() == "dither";
+                                                    update_active(&|it| it.dither = d);
+                                                },
+                                                option {value:"dither","Dithered"}
+                                                option {value:"threshold","Solid"}
+                                            }
+                                        }
+                                        div {
+                                            div {class:"line",label {r#for:"darkness","Darkness"} output {"for":"darkness","{item.darkness}%"}}
+                                            input {id:"darkness",r#type:"range",min:"0",max:"100",step:"1",value:"{item.darkness}",
+                                                oninput:move |e|{
+                                                    let v = e.value().parse().unwrap_or(50);
+                                                    update_active(&|it| it.darkness = v);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if item.image_id != 0 {
+                                        div {class:"adjust three",
+                                            div {
+                                                div {class:"line",label {r#for:"zoom","Zoom"} output {"for":"zoom","{item.zoom}%"}}
+                                                input {id:"zoom",r#type:"range",min:"100",max:"300",step:"5",value:"{item.zoom}",
+                                                    oninput:move |e|{
+                                                        let v = e.value().parse().unwrap_or(100);
+                                                        update_active(&|it| it.zoom = v);
+                                                    }
+                                                }
+                                            }
+                                            div {
+                                                div {class:"line",label {r#for:"pan-x","Pan X"} output {"for":"pan-x","{item.pan_x}%"}}
+                                                input {id:"pan-x",r#type:"range",min:"-100",max:"100",step:"5",value:"{item.pan_x}",
+                                                    oninput:move |e|{
+                                                        let v = e.value().parse().unwrap_or(0);
+                                                        update_active(&|it| it.pan_x = v);
+                                                    }
+                                                }
+                                            }
+                                            div {
+                                                div {class:"line",label {r#for:"pan-y","Pan Y"} output {"for":"pan-y","{item.pan_y}%"}}
+                                                input {id:"pan-y",r#type:"range",min:"-100",max:"100",step:"5",value:"{item.pan_y}",
+                                                    oninput:move |e|{
+                                                        let v = e.value().parse().unwrap_or(0);
+                                                        update_active(&|it| it.pan_y = v);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                Kind::Qr => rsx! {
+                                    input {
+                                        id:"qr-text",
+                                        "aria-label":"QR code content",
+                                        r#type:"text",
+                                        maxlength:"270",
+                                        autocomplete:"off",
+                                        placeholder:"URL or text to encode",
+                                        value:"{item.text}",
+                                        oninput:move |e|{
+                                            let v = e.value();
+                                            update_active(&|it| it.text = v.clone());
+                                        }
+                                    }
+                                    div {class:"adjust",
+                                        div {
+                                            label {r#for:"qr-ecc","Error correction"}
+                                            select {id:"qr-ecc",value:"{item.qr_ecc}",
+                                                onchange:move |e|{
+                                                    let ecc = if e.value() == "M" { "M" } else { "L" };
+                                                    update_active(&|it| it.qr_ecc = ecc);
+                                                },
+                                                option {value:"L","Low (largest dots)"}
+                                                option {value:"M","Medium (more resilient)"}
+                                            }
+                                        }
+                                        div {
+                                            p {class:"tip","Drag edges on the preview to resize or move. Hold Alt to disable snapping."}
+                                        }
+                                    }
+                                },
+                            }
+                            if !validation.is_empty() {p {class:"error",role:"alert","{validation}"}}
                         }
-                        if !image_mode(){
-                            input {id:"text","aria-label":"Label text",r#type:"text",maxlength:"100",autocomplete:"off",placeholder:"Label text",value:text(),
-                                oninput:move |e|{text.set(e.value());changed();}}
-                            div {class:"adjust",
-                                div {label {r#for:"family","Font"}
-                                    select {id:"family",value:family(),onchange:move |e|{family.set(e.value());changed();},
-                                        for f in font_names {option {value:"{f}",selected:f==family(),style:"font-family:'{f}'","{f}"}}
-                                    }
-                                }
-                                div {div {class:"line",label {r#for:"scale","Text size"} output {"for":"scale","{scale}%"}}
-                                    input {id:"scale",r#type:"range",min:"20",max:"100",step:"5",value:"{scale}",
-                                        oninput:move |e|{scale.set(e.value().parse().unwrap_or(100));changed();}}
-                                }
-                            }
-                        }else{
-                            label {class:"upload",
-                                input {id:"file",r#type:"file",accept:"image/png,image/jpeg,image/webp,image/bmp,image/gif","aria-label":"Choose image"}
-                                if filename().is_empty(){strong {"Choose image"} span {"or drop it here"}}
-                                else {span {"{filename}"} strong {"Replace"}}
-                            }
-                            div {class:"adjust",
-                                div {
-                                    label {r#for:"conversion","Black and white"}
-                                    select {id:"conversion",value:if dither(){"dither"}else{"threshold"},onchange:move |e|{dither.set(e.value()=="dither");changed();},
-                                        option {value:"dither","Dithered"}
-                                        option {value:"threshold","Solid"}
-                                    }
-                                }
-                                div {div {class:"line",label {r#for:"darkness","Darkness"} output {"for":"darkness","{darkness}%"}}
-                                    input {id:"darkness",r#type:"range",min:"0",max:"100",step:"1",value:"{darkness}",
-                                        oninput:move |e|{darkness.set(e.value().parse().unwrap_or(50));changed();}}
-                                }
-                            }
-                        }
-                        if !validation.is_empty() {p {class:"error",role:"alert","{validation}"}}
                     }
                 }
             }
@@ -434,9 +1127,9 @@ pub fn App() -> Element {
                         }
                     }
                     label {r#for:"size",if tape {"Tape size"}else{"Label size"}}
-                    select {id:"size",disabled:busy(),value:"{selected}",onchange:move |e|{index.set(e.value().parse().ok());message.set(String::new());},
+                    select {id:"size",disabled:busy(),value:"{selected_size}",onchange:move |e|{index.set(e.value().parse().ok());message.set(String::new());},
                         for (i,(l,b)) in sizes.iter().enumerate(){
-                            option {value:"{i}",selected:i==selected,"{l} × {b} mm"}
+                            option {value:"{i}",selected:i==selected_size,"{l} × {b} mm"}
                         }
                     }
                 }

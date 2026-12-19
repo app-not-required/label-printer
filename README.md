@@ -19,8 +19,10 @@ A nickname is optional and stored in this browser for this site and device. Clea
 
 ## Design a label
 
-- **Text** fits one line into the printable area. Use alignment, bold and the size slider. 100% uses the largest size that fits. The app includes regular and bold Latin and Latin Extended subsets of ten Google Fonts via Fontsource. Roboto is the default. Font licenses are included in the generated HTML.
-- **Image** accepts PNG, JPEG, WebP, BMP and GIF files up to 20 MB. Drop a file on the page or use the file picker. Transparent areas become white. The entire image fits within the printable area. Use **Dithered** for gradients and photos, or **Solid** for high-contrast shapes. Adjust darkness before printing.
+- **Interactive canvas** starts ready to type with one text block filling the printable area. Combine multiple **Text**, **Image** and **QR** elements on the same label. Drag elements to move them, drag any of the 8 handles to resize with magnetic edge/center/gutter snapping (hold `Alt` to disable snapping), or nudge with arrow keys. Click **Fill** on any element to snap it edge-to-edge across the entire printable area.
+- **Text** supports multiple lines (`Enter` for new lines) with true optical edge-to-edge fitting down to `0 px` margin. Adjust bold, alignment, 90° rotation, white-on-black invert, text size, margin and font. The app includes regular and bold Latin and Latin Extended subsets of ten Google Fonts via Fontsource. Roboto is the default. Font licenses are included in the generated HTML.
+- **Image** accepts PNG, JPEG, WebP, BMP and GIF files up to 20 MB. Drop a file on the page or use **+ Image** / the file picker. Choose **Fill (crop)** to eliminate letterbox margins or **Fit (whole)** to show the entire image, plus **Zoom**, **Pan X / Y**, **90° rotate**, **Invert**, **Dithered** / **Solid** conversion and darkness.
+- **QR** encodes URLs or text offline into pixel-aligned modules on the thermal dot grid, with selectable error correction and a **Square** fit helper.
 - The HP-6 profile uses 203 dpi. A 40 × 14 mm label has a printable area of 280 × 88 dots. The preview scales this for the screen. The printer receives the same one-bit pixels.
 
 ## Browser options
