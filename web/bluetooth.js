@@ -25,6 +25,14 @@ export function disconnect() {
                 navigator.usb?.removeEventListener('disconnect', link.usbDisconnectListener);
             }
             try { link.usbDevice.close(); } catch { /* Already closed. */ }
+        } else if (link.serialPort) {
+            if (link.serialDisconnectListener) {
+                navigator.serial?.removeEventListener('disconnect', link.serialDisconnectListener);
+            }
+            try { link.serialWriter?.releaseLock(); } catch { /* Already released. */ }
+            try { link.serialReader?.cancel().catch(() => {}); } catch { /* Ignore. */ }
+            try { link.serialReader?.releaseLock(); } catch { /* Already released. */ }
+            try { link.serialPort.close().catch(() => {}); } catch { /* Already closed. */ }
         } else {
             try { link.device.gatt.disconnect(); } catch { /* Already closed. */ }
         }
@@ -679,6 +687,122 @@ export function hasUsb() {
     return Boolean(navigator.usb?.requestDevice);
 }
 
+export function hasSerial() {
+    return Boolean(navigator.serial?.requestPort);
+}
+
+async function paperangSerialQuery(link, cmd, timeoutMs = 1000) {
+    if (!link.serialWriter || !link.serialReader) return null;
+    await link.serialWriter.write(paperangPacket(cmd));
+    const buf = [];
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const remaining = Math.max(10, deadline - Date.now());
+        let chunk;
+        try {
+            chunk = await Promise.race([
+                link.serialReader.read(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), remaining)),
+            ]);
+        } catch {
+            break;
+        }
+        if (chunk?.done || !chunk?.value) break;
+        buf.push(...chunk.value);
+        const start = buf.indexOf(0x02);
+        if (start > 0) buf.splice(0, start);
+        if (buf.length >= 10 && buf[0] === 0x02) {
+            const len = buf[3] | (buf[4] << 8);
+            if (buf.length >= len + 10) {
+                return parsePaperangReply(new Uint8Array(buf.slice(0, len + 10)));
+            }
+        }
+    }
+    return null;
+}
+
+export async function connectSerial(onLost, preferredDriver) {
+    try {
+        if (!navigator.serial?.requestPort) {
+            throw new Error('Web Serial is not available in this browser. Use Chrome or Edge.');
+        }
+        let port;
+        try {
+            port = await navigator.serial.requestPort({
+                allowedBluetoothServiceClassIds: ['00001101-0000-1000-8000-00805f9b34fb'],
+            });
+        } catch (err) {
+            if (err?.name === 'NotFoundError') throw err;
+            port = await navigator.serial.requestPort();
+        }
+        const link = active = { serialPort: port, protocol: 'paperang_serial', battery: -1 };
+        const onSerialDisconnect = e => {
+            if ((e.target && e.target !== port) || active !== link) return;
+            active = undefined;
+            navigator.serial.removeEventListener('disconnect', onSerialDisconnect);
+            link.fail?.(new Error('Printer disconnected.'));
+            onLost();
+        };
+        link.serialDisconnectListener = onSerialDisconnect;
+        navigator.serial.addEventListener('disconnect', onSerialDisconnect);
+
+        return await bounded(link, async () => {
+            await port.open({ baudRate: 115200 });
+            link.serialWriter = port.writable.getWriter();
+            link.serialReader = port.readable ? port.readable.getReader() : null;
+
+            let modelText = '';
+            let serial = '';
+            let battery = -1;
+            if (link.serialReader) {
+                try {
+                    const m = await paperangSerialQuery(link, 0x06, 900);
+                    if (m?.data?.length) {
+                        modelText = new TextDecoder().decode(m.data).replace(/[\x00-\x1f\x7f]/g, '').trim();
+                    }
+                } catch { /* Optional query. */ }
+                try {
+                    const s = await paperangSerialQuery(link, 0x0a, 900);
+                    if (s?.data?.length) {
+                        serial = new TextDecoder().decode(s.data).replace(/[\x00-\x1f\x7f]/g, '').trim();
+                    }
+                } catch { /* Optional query. */ }
+                try {
+                    const b = await paperangSerialQuery(link, 0x10, 900);
+                    if (b?.data?.length && b.data[0] <= 100) battery = b.data[0];
+                } catch { /* Optional query. */ }
+            }
+
+            const upper = modelText.toUpperCase();
+            let driverId = preferredDriver === 'paperang_p1' ? 'paperang_p1' : 'paperang_p2';
+            if (upper.includes('P1') || upper.includes('D1')) driverId = 'paperang_p1';
+            else if (upper.includes('P2')) driverId = 'paperang_p2';
+
+            link.driverId = driverId;
+            link.battery = battery;
+            const displayName = modelText || (driverId === 'paperang_p1' ? 'Paperang P1 (Serial)' : 'Paperang P2 (Serial)');
+            const info = port.getInfo ? port.getInfo() : {};
+            const deviceId = serial || info.bluetoothServiceClassId || `serial-${driverId}`;
+            return [driverId, battery, displayName, deviceId, 'Paperang', modelText, serial];
+        }, 12000);
+    } catch (e) {
+        disconnect();
+        if (e.name === 'NotFoundError') throw 'No serial port selected. Pair your Paperang in Bluetooth settings first.';
+        throw e.message || String(e);
+    }
+}
+
+async function sendPaperangSerial(link, packets) {
+    return await bounded(link, async () => {
+        for (const packet of packets) {
+            if (active !== link) throw new Error('Printer disconnected.');
+            await link.serialWriter.write(packet);
+            await sleep(10);
+        }
+        return link.battery ?? -1;
+    }, 60000);
+}
+
 export async function connectUsb(onLost, preferredDriver) {
     try {
         if (!navigator.usb?.requestDevice) {
@@ -772,6 +896,7 @@ export async function sendJob(driverId, packets) {
     link.busy = true;
     try {
         if (link.protocol === 'paperang_usb') return await sendPaperangUsb(link, packets);
+        if (link.protocol === 'paperang_serial') return await sendPaperangSerial(link, packets);
         if (link.protocol === 'niimbot') return await sendNiimbot(link, packets);
         if (link.protocol === 'phomemo' || link.protocol === 'eleph') return await sendPhomemo(link, packets);
         if (link.protocol === 'tiny') return await sendTiny(link, packets);

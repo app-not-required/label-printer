@@ -375,6 +375,7 @@ fn PrinterPanel(
     let route = transport();
     let usb_only = driver.id.starts_with("paperang_");
     let usb_available = auto::has_usb();
+    let serial_available = auto::has_serial();
     let mac = route == "mac" && driver.transport.mac.is_some();
     let connected = printer().is_some();
     let connection = if mac {
@@ -383,6 +384,8 @@ fn PrinterPanel(
         "Disconnect"
     } else if busy() {
         "Connecting…"
+    } else if usb_only && !usb_available && serial_available {
+        "Connect Bluetooth (Serial)"
     } else if usb_only {
         "Connect USB"
     } else {
@@ -395,7 +398,7 @@ fn PrinterPanel(
                 h2 {"Printer"}
                 if route=="ios" {
                     a {class:"connect",href:"https://beacio.com/setup",target:"_blank",rel:"noopener noreferrer","iPhone setup"}
-                } else if route=="web" || mac || (usb_only && usb_available) {
+                } else if route=="web" || mac || (usb_only && (usb_available || serial_available)) {
                     button {class:"connect",disabled:busy(),onclick:move |_|{
                         if mac {driver.transport.mac.unwrap()("",&[]);return;}
                         test.set(false);
@@ -409,9 +412,11 @@ fn PrinterPanel(
                             message.set("Printer disconnected.".into());
                         });
                         let current = profile();
-                        // Start the chooser during the user gesture (WebUSB for Paperang, Web Bluetooth for BLE).
-                        let selection = if usb_only {
+                        // Start the chooser during the user gesture.
+                        let selection = if usb_only && usb_available {
                             auto::connect_usb(lost.unchecked_into(), driver.id)
+                        } else if usb_only && serial_available {
+                            auto::connect_serial(lost.unchecked_into(), driver.id)
                         } else {
                             let catalog = catalog_json();
                             auto::connect(lost.unchecked_into(), &catalog, driver.id)
@@ -519,6 +524,35 @@ fn PrinterPanel(
                             busy.set(false);
                         });
                     },"Or connect Paperang via USB"}
+                }
+                if serial_available && (!usb_only || usb_available) {
+                    button {class:"link",id:"connect-serial",disabled:busy(),onclick:move |_|{
+                        test.set(false);
+                        message.set(String::new());
+                        naming.set(String::new());
+                        busy.set(true);
+                        let lost=Closure::once_into_js(move ||{
+                            printer.set(None);
+                            test.set(false);
+                            message.set("Printer disconnected.".into());
+                        });
+                        let current = profile();
+                        let selection = auto::connect_serial(lost.unchecked_into(), driver.id);
+                        spawn(async move {
+                            match JsFuture::from(selection).await {
+                                Ok(value)=>{
+                                    let (detected, device)=Printer::read_auto(value,current);
+                                    if detected != current {
+                                        profile.set(detected);
+                                    }
+                                    draft.set(device.alias.clone());
+                                    printer.set(Some(device));
+                                }
+                                Err(e)=>message.set(e.as_string().unwrap_or_else(||"Connection failed.".into()))
+                            }
+                            busy.set(false);
+                        });
+                    },"Or connect Paperang via Bluetooth (Web Serial)"}
                 }
                 if let Some(first) = driver.names.iter().find(|n| !n.brands.is_empty()) {
                     p {class:"mapping", strong {{first.brands.join(", ")}} " appears as " strong {if first.prefix {"{first.bluetooth}*"} else {"{first.bluetooth}"}} " over Bluetooth. Connect auto-detects any supported model." }

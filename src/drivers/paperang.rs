@@ -3,7 +3,7 @@ use super::{Driver, Identity, Stock};
 pub static P2: Driver = Driver {
     id: "paperang_p2",
     dpi: 300,
-    model: "Paperang P2 (USB)",
+    model: "Paperang P2 (USB / BT Serial)",
     names: &[
         Identity::prefix("Paperang", &["Paperang"]),
         Identity::prefix("Miaomiaoji", &["Paperang"]),
@@ -21,7 +21,7 @@ pub static P2: Driver = Driver {
 pub static P1: Driver = Driver {
     id: "paperang_p1",
     dpi: 200,
-    model: "Paperang P1 / D1 (USB)",
+    model: "Paperang P1 / D1 (USB / BT Serial)",
     names: &[Identity::prefix("Paperang_P1", &["Paperang"])],
     labels: &LABELS,
     tape: &TAPE,

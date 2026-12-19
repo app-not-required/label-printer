@@ -19,9 +19,11 @@ It's built and hardware-tested for the **VCKHRRY HP6-C**, and now includes auto-
 - **Eleph-label P1 (TSPL)** (`P1_*`)
 - **Cat / Pocket Printers (`51 78`)** (`GB01`–`GB03`, `GT01`, `GT02`, `MX02`–`MX12`, `Pocket Printer*`, `IprintIt*`, `SeznikNeo*`, etc.)
 - **Fun Print / iBleem V5X** (`MXW01`, `X1`, `X2`, `YT01`, `KERUI`, `BQ17`, `AI01`, etc.)
-- **Paperang P2 & P1 / D1** (via **WebUSB** in Chrome / Edge — auto-detects model, serial, and battery over USB `VID 0x4348`)
+- **Paperang P2 & P1 / D1** (via **WebUSB** `VID 0x4348` or **Web Serial Bluetooth SPP** in desktop Chrome / Edge — pair in OS Bluetooth settings first for wireless printing)
 
 Click **Connect printer** and the browser automatically identifies the printer model by its Bluetooth name and GATT service, switching the canvas and label sizes to match.
+
+> **Disclaimer:** This software is provided **as-is**, without warranty of any kind. It has only been physically tested and proven to work on my own **VCKHRRY HP6-C** — all other printer drivers are implemented from protocol specifications and have not been verified on physical hardware. Use at your own risk.
 
 Contributions are very welcome! If you want to add support for another printer, fix a bug, or improve the editor, feel free to open an issue or PR. See [DRIVERS.md](DRIVERS.md) for how printer drivers are structured.
 

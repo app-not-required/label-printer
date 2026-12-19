@@ -230,6 +230,69 @@ const { pathToFileURL } = require('node:url');
                 };
             }
 
+            function makePaperangSerial() {
+                const queue = [];
+                let waiter = null;
+                const push = bytes => {
+                    if (waiter) {
+                        const r = waiter;
+                        waiter = null;
+                        r({ value: bytes, done: false });
+                    } else {
+                        queue.push(bytes);
+                    }
+                };
+                const makeReply = (cmd, payload) => {
+                    const out = new Uint8Array(payload.length + 10);
+                    out[0] = 0x02;
+                    out[1] = cmd;
+                    out[3] = payload.length & 0xff;
+                    out[4] = (payload.length >> 8) & 0xff;
+                    out.set(payload, 5);
+                    out[9 + payload.length] = 0x03;
+                    return out;
+                };
+                return {
+                    getInfo() { return { bluetoothServiceClassId: '00001101-0000-1000-8000-00805f9b34fb' }; },
+                    async open() {},
+                    async close() {},
+                    writable: {
+                        getWriter() {
+                            return {
+                                releaseLock() {},
+                                async write(data) {
+                                    const bytes = [...new Uint8Array(data)];
+                                    window.writes.push(['serial', ...bytes]);
+                                    if (bytes[1] === 0x06) push(makeReply(0x07, new TextEncoder().encode('P1')));
+                                    else if (bytes[1] === 0x0a) push(makeReply(0x0b, new TextEncoder().encode('P1-BT-001')));
+                                    else if (bytes[1] === 0x10) push(makeReply(0x11, new Uint8Array([64])));
+                                },
+                            };
+                        },
+                    },
+                    readable: {
+                        getReader() {
+                            return {
+                                releaseLock() {},
+                                async cancel() {},
+                                read() {
+                                    if (queue.length) return Promise.resolve({ value: queue.shift(), done: false });
+                                    return new Promise(resolve => { waiter = resolve; });
+                                },
+                            };
+                        },
+                    },
+                };
+            }
+
+            Object.defineProperty(navigator, 'serial', {
+                value: {
+                    addEventListener() {},
+                    removeEventListener() {},
+                    requestPort: async () => makePaperangSerial(),
+                },
+            });
+
             Object.defineProperty(navigator, 'usb', {
                 value: {
                     addEventListener() {},
@@ -348,8 +411,26 @@ const { pathToFileURL } = require('node:url');
         assert(usbSummary.bitmap, 'expected Paperang CMD_PRINT_BITMAP 0x00');
         assert.equal(usbSummary.last[2], 0x1a);
 
+        // 7. Disconnect USB and auto-detect Paperang P1 via Web Serial (Bluetooth SPP)
+        await p.locator('.connect').click();
+        await p.evaluate(() => { window.writes = []; });
+        await p.locator('#connect-serial').click();
+        await p.getByText(/64%/).waitFor();
+        assert.equal(await p.locator('#model').inputValue(), '10'); // Switched to Paperang P1 / D1
+        await p.getByText('384 × 400 dots').waitFor();
+        await p.locator('.print').click();
+        await p.getByText('Label printed.').waitFor();
+        const serialSummary = await p.evaluate(() => ({
+            crc: window.writes.find(w => w[0] === 'serial' && w[1] === 0x02 && w[2] === 0x18),
+            bitmap: window.writes.find(w => w[0] === 'serial' && w[1] === 0x02 && w[2] === 0x00),
+            last: window.writes.at(-1),
+        }));
+        assert(serialSummary.crc, 'expected Paperang CMD_SET_CRC_KEY over Web Serial');
+        assert(serialSummary.bitmap, 'expected Paperang CMD_PRINT_BITMAP over Web Serial');
+        assert.equal(serialSummary.last[2], 0x1a);
+
         assert.equal(pageErrors.length, 0);
-        console.log('PASS autodetect (NIIMBOT D110 + Phomemo M110 + Eleph P1 + Cat Tiny + Fun Print V5X + Paperang P2 USB)');
+        console.log('PASS autodetect (NIIMBOT D110 + Phomemo M110 + Eleph P1 + Cat Tiny + Fun Print V5X + Paperang P2 USB + Paperang P1 Web Serial)');
     } finally {
         await browser.close();
     }

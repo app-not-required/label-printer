@@ -144,6 +144,10 @@ pub mod auto {
         pub fn connect_usb(lost: Function, preferred_driver: &str) -> Promise;
         #[wasm_bindgen(js_name = hasUsb)]
         pub fn has_usb() -> bool;
+        #[wasm_bindgen(js_name = connectSerial)]
+        pub fn connect_serial(lost: Function, preferred_driver: &str) -> Promise;
+        #[wasm_bindgen(js_name = hasSerial)]
+        pub fn has_serial() -> bool;
         pub fn disconnect();
     }
 }
