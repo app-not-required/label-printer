@@ -20,7 +20,14 @@ export function disconnect() {
     const link = active;
     active = undefined;
     if (link) {
-        try { link.device.gatt.disconnect(); } catch { /* Already closed. */ }
+        if (link.usbDevice) {
+            if (link.usbDisconnectListener) {
+                navigator.usb?.removeEventListener('disconnect', link.usbDisconnectListener);
+            }
+            try { link.usbDevice.close(); } catch { /* Already closed. */ }
+        } else {
+            try { link.device.gatt.disconnect(); } catch { /* Already closed. */ }
+        }
         link.fail?.(new Error('Printer disconnected.'));
     }
 }
@@ -620,11 +627,151 @@ async function sendV5x(link, packets) {
     }, 90000);
 }
 
+// --- Paperang P1 / P2 WebUSB (VID 0x4348) ---
+
+const PAPERANG_VID = 0x4348;
+const PAPERANG_CRC_SEED = 0x35769521;
+
+function paperangCrc32(data) {
+    let crc = (~PAPERANG_CRC_SEED) >>> 0;
+    for (const b of data) {
+        crc ^= b;
+        for (let i = 0; i < 8; i++) {
+            crc = (crc & 1) ? ((crc >>> 1) ^ 0xedb88320) >>> 0 : (crc >>> 1);
+        }
+    }
+    return (~crc) >>> 0;
+}
+
+function paperangPacket(cmd, data = new Uint8Array(0)) {
+    const out = new Uint8Array(data.length + 10);
+    const view = new DataView(out.buffer);
+    out[0] = 0x02;
+    out[1] = cmd & 0xff;
+    out[2] = 0x00;
+    view.setUint16(3, data.length, true);
+    out.set(data, 5);
+    view.setUint32(5 + data.length, paperangCrc32(data), true);
+    out[9 + data.length] = 0x03;
+    return out;
+}
+
+function parsePaperangReply(bytes) {
+    if (!bytes || bytes.length < 10 || bytes[0] !== 0x02) return null;
+    const len = bytes[3] | (bytes[4] << 8);
+    if (bytes.length < len + 10 || bytes[9 + len] !== 0x03) return null;
+    return { cmd: bytes[1], data: bytes.slice(5, 5 + len) };
+}
+
+async function paperangQuery(link, cmd, timeoutMs = 1000) {
+    await link.usbDevice.transferOut(link.epOut, paperangPacket(cmd));
+    const read = link.usbDevice.transferIn(link.epIn, 64);
+    const res = await Promise.race([
+        read,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), timeoutMs)),
+    ]);
+    if (!res?.data?.byteLength) return null;
+    const bytes = new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
+    return parsePaperangReply(bytes);
+}
+
+export function hasUsb() {
+    return Boolean(navigator.usb?.requestDevice);
+}
+
+export async function connectUsb(onLost, preferredDriver) {
+    try {
+        if (!navigator.usb?.requestDevice) {
+            throw new Error('WebUSB is not available in this browser. Use Chrome or Edge.');
+        }
+        const device = await navigator.usb.requestDevice({
+            filters: [{ vendorId: PAPERANG_VID }],
+        });
+        const link = active = { usbDevice: device, protocol: 'paperang_usb', battery: -1 };
+        const onUsbDisconnect = e => {
+            if (e.device !== device || active !== link) return;
+            active = undefined;
+            navigator.usb.removeEventListener('disconnect', onUsbDisconnect);
+            link.fail?.(new Error('Printer disconnected.'));
+            onLost();
+        };
+        link.usbDisconnectListener = onUsbDisconnect;
+        navigator.usb.addEventListener('disconnect', onUsbDisconnect);
+
+        return await bounded(link, async () => {
+            await device.open();
+            if (!device.configuration) await device.selectConfiguration(1);
+            const iface = device.configuration.interfaces[0];
+            await device.claimInterface(iface.interfaceNumber);
+            const eps = iface.alternate.endpoints || [];
+            const epOut = eps.find(e => e.direction === 'out');
+            const epIn = eps.find(e => e.direction === 'in');
+            if (!epOut) throw new Error('Paperang USB output endpoint not found.');
+            link.epOut = epOut.endpointNumber;
+            link.epIn = epIn ? epIn.endpointNumber : null;
+
+            let modelText = device.productName || '';
+            let serial = device.serialNumber || '';
+            let battery = -1;
+            if (link.epIn !== null) {
+                try {
+                    const m = await paperangQuery(link, 0x06, 800);
+                    if (m?.data?.length) {
+                        modelText = new TextDecoder().decode(m.data).replace(/[\x00-\x1f\x7f]/g, '').trim();
+                    }
+                } catch { /* Optional query. */ }
+                try {
+                    const s = await paperangQuery(link, 0x0a, 800);
+                    if (s?.data?.length) {
+                        serial = new TextDecoder().decode(s.data).replace(/[\x00-\x1f\x7f]/g, '').trim();
+                    }
+                } catch { /* Optional query. */ }
+                try {
+                    const b = await paperangQuery(link, 0x10, 800);
+                    if (b?.data?.length && b.data[0] <= 100) battery = b.data[0];
+                } catch { /* Optional query. */ }
+            }
+
+            const upper = modelText.toUpperCase();
+            let driverId = 'paperang_p2';
+            if (device.productId === 0x5585 || upper.includes('P1') || upper.includes('D1')) {
+                driverId = 'paperang_p1';
+            } else if (device.productId === 0x5584 || upper.includes('P2')) {
+                driverId = 'paperang_p2';
+            } else if (preferredDriver === 'paperang_p1') {
+                driverId = 'paperang_p1';
+            }
+
+            link.driverId = driverId;
+            link.battery = battery;
+            const displayName = modelText || (driverId === 'paperang_p1' ? 'Paperang P1' : 'Paperang P2');
+            const deviceId = serial || `usb-${device.vendorId.toString(16)}-${device.productId.toString(16)}`;
+            return [driverId, battery, displayName, deviceId, device.manufacturerName || 'Paperang', modelText, serial];
+        }, 12000);
+    } catch (e) {
+        disconnect();
+        if (e.name === 'NotFoundError') throw 'No USB printer selected. Check that it’s plugged in and powered on.';
+        throw e.message || String(e);
+    }
+}
+
+async function sendPaperangUsb(link, packets) {
+    return await bounded(link, async () => {
+        for (const packet of packets) {
+            if (active !== link) throw new Error('Printer disconnected.');
+            await link.usbDevice.transferOut(link.epOut, packet);
+            await sleep(5);
+        }
+        return link.battery ?? -1;
+    }, 60000);
+}
+
 export async function sendJob(driverId, packets) {
     const link = active;
     if (!link || link.busy) throw 'Connect an idle printer first.';
     link.busy = true;
     try {
+        if (link.protocol === 'paperang_usb') return await sendPaperangUsb(link, packets);
         if (link.protocol === 'niimbot') return await sendNiimbot(link, packets);
         if (link.protocol === 'phomemo' || link.protocol === 'eleph') return await sendPhomemo(link, packets);
         if (link.protocol === 'tiny') return await sendTiny(link, packets);

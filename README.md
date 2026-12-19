@@ -19,6 +19,7 @@ It's built and hardware-tested for the **VCKHRRY HP6-C**, and now includes auto-
 - **Eleph-label P1 (TSPL)** (`P1_*`)
 - **Cat / Pocket Printers (`51 78`)** (`GB01`–`GB03`, `GT01`, `GT02`, `MX02`–`MX12`, `Pocket Printer*`, `IprintIt*`, `SeznikNeo*`, etc.)
 - **Fun Print / iBleem V5X** (`MXW01`, `X1`, `X2`, `YT01`, `KERUI`, `BQ17`, `AI01`, etc.)
+- **Paperang P2 & P1 / D1** (via **WebUSB** in Chrome / Edge — auto-detects model, serial, and battery over USB `VID 0x4348`)
 
 Click **Connect printer** and the browser automatically identifies the printer model by its Bluetooth name and GATT service, switching the canvas and label sizes to match.
 
@@ -45,4 +46,4 @@ There is also a small original macOS Swift CLI (`./label inspect`, `./label prev
 
 ## Credits
 
-Printer wire-protocol references and model presets were informed by [TiMini Print](https://github.com/Dejniel/TiMini-Print) (Apache-2.0), including its [XEasyLabel HP6-C](https://github.com/Dejniel/TiMini-Print/blob/361af97b7559fd7c8f77323b66ccd6a9388b6b44/docs/xeasylabel.md) and [Phomemo BLE](https://github.com/Dejniel/TiMini-Print/blob/master/docs/phomemo-ble.md) documentation. All Rust drivers and Web Bluetooth transports in this repository are implemented independently.
+Printer wire-protocol references and model presets were informed by [TiMini Print](https://github.com/Dejniel/TiMini-Print) (Apache-2.0), including its [XEasyLabel HP6-C](https://github.com/Dejniel/TiMini-Print/blob/361af97b7559fd7c8f77323b66ccd6a9388b6b44/docs/xeasylabel.md) and [Phomemo BLE](https://github.com/Dejniel/TiMini-Print/blob/master/docs/phomemo-ble.md) documentation, and [paperang-p2-lib](https://github.com/mdj2812/paperang-p2-lib) (MIT). All Rust drivers and browser transports in this repository are implemented independently.

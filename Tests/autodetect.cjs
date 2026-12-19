@@ -174,6 +174,70 @@ const { pathToFileURL } = require('node:url');
                 return dev;
             }
 
+            function makePaperangUsb() {
+                let lastCmd = 0;
+                const makeReply = (cmd, payload) => {
+                    const out = new Uint8Array(payload.length + 10);
+                    out[0] = 0x02;
+                    out[1] = cmd;
+                    out[3] = payload.length & 0xff;
+                    out[4] = (payload.length >> 8) & 0xff;
+                    out.set(payload, 5);
+                    out[9 + payload.length] = 0x03;
+                    return out;
+                };
+                return {
+                    vendorId: 0x4348,
+                    productId: 0x5584,
+                    manufacturerName: 'Paperang',
+                    productName: 'Paperang P2',
+                    serialNumber: 'P2-TEST-001',
+                    configuration: {
+                        interfaces: [{
+                            interfaceNumber: 0,
+                            alternate: {
+                                endpoints: [
+                                    { endpointNumber: 1, direction: 'out' },
+                                    { endpointNumber: 2, direction: 'in' },
+                                ],
+                            },
+                        }],
+                    },
+                    async open() {},
+                    async close() {},
+                    async selectConfiguration() {},
+                    async claimInterface() {},
+                    async transferOut(_ep, data) {
+                        const bytes = [...new Uint8Array(data)];
+                        window.writes.push(['usb', ...bytes]);
+                        lastCmd = bytes[1];
+                    },
+                    async transferIn() {
+                        if (lastCmd === 0x06) {
+                            const rep = makeReply(0x07, new TextEncoder().encode('P2'));
+                            return { data: new DataView(rep.buffer) };
+                        }
+                        if (lastCmd === 0x0a) {
+                            const rep = makeReply(0x0b, new TextEncoder().encode('P2-TEST-001'));
+                            return { data: new DataView(rep.buffer) };
+                        }
+                        if (lastCmd === 0x10) {
+                            const rep = makeReply(0x11, new Uint8Array([88]));
+                            return { data: new DataView(rep.buffer) };
+                        }
+                        return { data: new DataView(new ArrayBuffer(0)) };
+                    },
+                };
+            }
+
+            Object.defineProperty(navigator, 'usb', {
+                value: {
+                    addEventListener() {},
+                    removeEventListener() {},
+                    requestDevice: async () => makePaperangUsb(),
+                },
+            });
+
             Object.defineProperty(navigator, 'bluetooth', {
                 value: {
                     requestDevice: async opts => {
@@ -266,8 +330,26 @@ const { pathToFileURL } = require('node:url');
         assert(v5xSummary.hasBulk, 'expected bulk writes on AE03');
         assert.equal(v5xSummary.last[3], 0xad);
 
+        // 6. Disconnect BLE and auto-detect Paperang P2 via WebUSB
+        await p.locator('.connect').click();
+        await p.evaluate(() => { window.writes = []; });
+        await p.locator('#connect-usb').click();
+        await p.getByText(/88%/).waitFor();
+        assert.equal(await p.locator('#model').inputValue(), '9'); // Switched to Paperang P2 (USB)
+        await p.getByText('576 × 600 dots').waitFor();
+        await p.locator('.print').click();
+        await p.getByText('Label printed.').waitFor();
+        const usbSummary = await p.evaluate(() => ({
+            first: window.writes.find(w => w[1] === 0x02 && w[2] === 0x18),
+            bitmap: window.writes.find(w => w[1] === 0x02 && w[2] === 0x00),
+            last: window.writes.at(-1),
+        }));
+        assert(usbSummary.first, 'expected Paperang CMD_SET_CRC_KEY 0x18');
+        assert(usbSummary.bitmap, 'expected Paperang CMD_PRINT_BITMAP 0x00');
+        assert.equal(usbSummary.last[2], 0x1a);
+
         assert.equal(pageErrors.length, 0);
-        console.log('PASS autodetect (NIIMBOT D110 + Phomemo M110 + Eleph P1 + Cat Tiny + Fun Print V5X)');
+        console.log('PASS autodetect (NIIMBOT D110 + Phomemo M110 + Eleph P1 + Cat Tiny + Fun Print V5X + Paperang P2 USB)');
     } finally {
         await browser.close();
     }

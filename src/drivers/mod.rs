@@ -3,6 +3,7 @@ mod cat;
 mod eleph;
 mod hp6;
 mod niimbot;
+mod paperang;
 mod phomemo;
 mod s001;
 
@@ -80,6 +81,8 @@ pub static DRIVERS: &[&Driver] = &[
     &eleph::P1,
     &cat::TINY,
     &cat::V5X,
+    &paperang::P2,
+    &paperang::P1,
 ];
 
 pub fn find_driver(id: &str) -> Option<usize> {
@@ -137,6 +140,10 @@ pub mod auto {
     extern "C" {
         #[wasm_bindgen(js_name = autoConnect)]
         pub fn connect(lost: Function, catalog_json: &str, preferred_driver: &str) -> Promise;
+        #[wasm_bindgen(js_name = connectUsb)]
+        pub fn connect_usb(lost: Function, preferred_driver: &str) -> Promise;
+        #[wasm_bindgen(js_name = hasUsb)]
+        pub fn has_usb() -> bool;
         pub fn disconnect();
     }
 }

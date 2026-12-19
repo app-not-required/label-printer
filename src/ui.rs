@@ -373,6 +373,8 @@ fn PrinterPanel(
     let mut naming = use_signal(String::new);
     let driver = DRIVERS[profile()];
     let route = transport();
+    let usb_only = driver.id.starts_with("paperang_");
+    let usb_available = auto::has_usb();
     let mac = route == "mac" && driver.transport.mac.is_some();
     let connected = printer().is_some();
     let connection = if mac {
@@ -381,6 +383,8 @@ fn PrinterPanel(
         "Disconnect"
     } else if busy() {
         "Connecting…"
+    } else if usb_only {
+        "Connect USB"
     } else {
         "Connect printer"
     };
@@ -391,7 +395,7 @@ fn PrinterPanel(
                 h2 {"Printer"}
                 if route=="ios" {
                     a {class:"connect",href:"https://beacio.com/setup",target:"_blank",rel:"noopener noreferrer","iPhone setup"}
-                } else if route=="web" || mac {
+                } else if route=="web" || mac || (usb_only && usb_available) {
                     button {class:"connect",disabled:busy(),onclick:move |_|{
                         if mac {driver.transport.mac.unwrap()("",&[]);return;}
                         test.set(false);
@@ -404,10 +408,14 @@ fn PrinterPanel(
                             test.set(false);
                             message.set("Printer disconnected.".into());
                         });
-                        let catalog = catalog_json();
                         let current = profile();
-                        // Start the unified auto-detect chooser during the user gesture.
-                        let selection=auto::connect(lost.unchecked_into(),&catalog,driver.id);
+                        // Start the chooser during the user gesture (WebUSB for Paperang, Web Bluetooth for BLE).
+                        let selection = if usb_only {
+                            auto::connect_usb(lost.unchecked_into(), driver.id)
+                        } else {
+                            let catalog = catalog_json();
+                            auto::connect(lost.unchecked_into(), &catalog, driver.id)
+                        };
                         spawn(async move {
                             match JsFuture::from(selection).await {
                                 Ok(value)=>{
@@ -482,6 +490,35 @@ fn PrinterPanel(
                     p {"Open the HTTPS page in Safari, enable beacio for this site and reload. Requires iOS 18 or later."}
                 } else if route!="web" && !mac {
                     p {"To print, open this page in a browser with Bluetooth access."}
+                }
+                if usb_available && !usb_only {
+                    button {class:"link",id:"connect-usb",disabled:busy(),onclick:move |_|{
+                        test.set(false);
+                        message.set(String::new());
+                        naming.set(String::new());
+                        busy.set(true);
+                        let lost=Closure::once_into_js(move ||{
+                            printer.set(None);
+                            test.set(false);
+                            message.set("Printer disconnected.".into());
+                        });
+                        let current = profile();
+                        let selection = auto::connect_usb(lost.unchecked_into(), driver.id);
+                        spawn(async move {
+                            match JsFuture::from(selection).await {
+                                Ok(value)=>{
+                                    let (detected, device)=Printer::read_auto(value,current);
+                                    if detected != current {
+                                        profile.set(detected);
+                                    }
+                                    draft.set(device.alias.clone());
+                                    printer.set(Some(device));
+                                }
+                                Err(e)=>message.set(e.as_string().unwrap_or_else(||"Connection failed.".into()))
+                            }
+                            busy.set(false);
+                        });
+                    },"Or connect Paperang via USB"}
                 }
                 if let Some(first) = driver.names.iter().find(|n| !n.brands.is_empty()) {
                     p {class:"mapping", strong {{first.brands.join(", ")}} " appears as " strong {if first.prefix {"{first.bluetooth}*"} else {"{first.bluetooth}"}} " over Bluetooth. Connect auto-detects any supported model." }
