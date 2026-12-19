@@ -76,7 +76,7 @@ final class Helper: NSObject, NSApplicationDelegate {
         if arguments == ["--register"] { exit(0) }
         if !handling {
             handling = true
-            helperResult("Ready for Labelpress. Use Check printer or Print with Mac helper in your browser.", failed:false, possiblySent:false)
+            helperResult("Ready for Label Printer. Use Check printer or Print with Mac helper in your browser.", failed:false, possiblySent:false)
             exit(0)
         }
     }

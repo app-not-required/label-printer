@@ -33,7 +33,7 @@ const {outputFiles} = await build({
           window.labelFonts = ${JSON.stringify(families)};
           Promise.all([...document.fonts].map(face=>face.load()))
             .then(()=>init({module_or_path: wasm})).catch(error => {
-            document.querySelector('#main').textContent = "Couldn’t load Labelpress. Reopen this file in a current browser.";
+            document.querySelector('#main').textContent = "Couldn’t load Label Printer. Reopen this file in a current browser.";
             console.error(error);
           });`,
         resolveDir: process.cwd(),

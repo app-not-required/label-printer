@@ -489,7 +489,7 @@ fn PrinterPanel(
                         }
                     }
                     p {"Several brands can share a Bluetooth name. If two printers look alike, switch off the others before connecting."}
-                    if mac { p {"Choose the printer in Labelpress Helper when you print."} }
+                    if mac { p {"Choose the printer in Label Printer Helper when you print."} }
                     else {p {"After connecting, open Identify or rename to check the device and give it a name."}}
                 }
             }
@@ -759,7 +759,7 @@ pub fn App() -> Element {
                         path {d:"M6 10h14l6 6-6 6H6z",fill:"var(--surface)"}
                         circle {cx:"19",cy:"16",r:"1.8",fill:"currentColor"}
                     }
-                    "Labelpress"
+                    "Label Printer"
                 }
                 button {class:"reset",disabled:busy(),onclick:move |_|{
                     clear_images();
