@@ -31,6 +31,7 @@ pub static M110: Driver = Driver {
     ],
     labels: &M110_LABELS,
     tape: &TAPE,
+    default_continuous: false,
     default_label: 3,
     default_tape: 1,
     dimensions: dimensions,
@@ -43,7 +44,7 @@ pub static M02: Driver = Driver {
     id: "phomemo_m02",
     dpi: 203,
     model: "Phomemo M02 / T02",
-    summary: "50 mm rolls & stickers · Bluetooth LE",
+    summary: "53 mm roll · 50 mm stickers",
     rotated: false,
     verified: false,
     names: &[
@@ -59,7 +60,8 @@ pub static M02: Driver = Driver {
         Identity::exact("Mr.in_M02", &["Phomemo"]),
     ],
     labels: &M02_LABELS,
-    tape: &TAPE,
+    tape: &M02_TAPE,
+    default_continuous: true,
     default_label: 0,
     default_tape: 1,
     dimensions: dimensions,
@@ -104,6 +106,11 @@ pub const M110_LABELS: [(usize, usize); 6] = [
 pub const M02_LABELS: [(usize, usize); 3] = [(30, 50), (50, 50), (80, 50)];
 
 pub const TAPE: [(usize, usize); 4] = [(30, 50), (50, 50), (80, 50), (100, 50)];
+
+const M02_TAPE: [(usize, usize); 8] = [
+    (30, 53), (50, 53), (80, 53), (100, 53),
+    (30, 50), (50, 50), (80, 50), (100, 50),
+];
 
 const HEAD_WIDTH: usize = 384;
 const ROW_BYTES: usize = HEAD_WIDTH / 8;

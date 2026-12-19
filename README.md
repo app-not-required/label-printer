@@ -21,7 +21,9 @@ It's built and hardware-tested for the **VCKHRRY HP6-C**, and now includes auto-
 - **Fun Print / iBleem V5X** (`MXW01`, `X1`, `X2`, `YT01`, `KERUI`, `BQ17`, `AI01`, etc.)
 - **Paperang P2 & P1 / D1** (via **WebUSB** `VID 0x4348` or **Web Serial Bluetooth SPP** in desktop Chrome / Edge — pair in OS Bluetooth settings first for wireless printing)
 
-Click **Connect printer** and the browser automatically identifies the printer model by its Bluetooth name and GATT service, switching the canvas and label sizes to match.
+For Bluetooth LE printers, leave **Auto-detect model** selected and click **Connect via Bluetooth**. Choose your printer from the browser’s list. The canvas and label sizes update to match. You can also select a model first to preview its paper sizes.
+
+For Paperang, select **Paperang P2** or **Paperang P1 / D1** first. Then connect by USB or pair the printer in your computer’s Bluetooth settings and choose **Bluetooth Serial**.
 
 > **Disclaimer:** This software is provided **as-is**, without warranty of any kind. It has only been physically tested and proven to work on my own **VCKHRRY HP6-C** — all other printer drivers are implemented from protocol specifications and have not been verified on physical hardware. Use at your own risk.
 

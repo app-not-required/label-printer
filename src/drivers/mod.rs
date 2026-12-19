@@ -59,12 +59,20 @@ pub struct Driver {
     pub names: &'static [Identity],
     pub labels: &'static [(usize, usize)],
     pub tape: &'static [(usize, usize)],
+    pub default_continuous: bool,
     pub default_label: usize,
     pub default_tape: usize,
     pub dimensions: fn(Stock) -> (usize, usize),
     pub encode: fn(Stock, &[u8]) -> Vec<Vec<u8>>,
     #[cfg(target_arch = "wasm32")]
     pub transport: Transport,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Driver {
+    pub fn is_paperang(&self) -> bool {
+        self.id.starts_with("paperang_")
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -114,7 +122,7 @@ pub fn match_drivers(name: &str) -> Vec<usize> {
 #[cfg(target_arch = "wasm32")]
 pub fn catalog_json() -> String {
     let mut out = String::from("[");
-    for (i, d) in DRIVERS.iter().enumerate() {
+    for (i, d) in DRIVERS.iter().filter(|d| !d.is_paperang()).enumerate() {
         if i > 0 {
             out.push(',');
         }
@@ -171,7 +179,8 @@ mod tests {
                     .iter()
                     .all(|n| n.brands.iter().all(|s| !s.is_empty()))
             );
-            assert!(!d.labels.is_empty() || !d.tape.is_empty());
+            let initial = if d.default_continuous { d.tape } else { d.labels };
+            assert!(!initial.is_empty());
             for (sizes, index, continuous) in [
                 (d.labels, d.default_label, false),
                 (d.tape, d.default_tape, true),

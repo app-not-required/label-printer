@@ -55,6 +55,7 @@ await p.getByText('144 × 88 dots').waitFor();
 if(ble){
  await p.locator('.connect').click();
  await p.getByText(/80%/).waitFor();
+ assert.equal(await p.locator('#size').inputValue(), '0'); // Keep the user's HP-6 size.
  await p.locator('.print').click();
  await p.getByText('Label printed.').waitFor();
  const all = await p.evaluate(()=>writes);

@@ -22,6 +22,7 @@ pub static DRIVER: Driver = Driver {
         (80, 15),
         (100, 15),
     ],
+    default_continuous: false,
     default_label: 4,
     default_tape: 2,
     dimensions: Hp6::dimensions,

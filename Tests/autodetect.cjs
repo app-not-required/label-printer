@@ -316,13 +316,27 @@ const { pathToFileURL } = require('node:url');
         });
 
         await p.goto(pathToFileURL(path.resolve('dist/index.html')).href);
-        await p.locator('#model').waitFor();
-        assert.equal(await p.locator('#model').inputValue(), '0'); // Starts on HP-6
+        const model = p.locator('#model');
+        const paperangActions = p.locator('#connect-usb, #connect-serial');
+        async function checkSize(width, height) {
+            assert.equal(await p.locator('#size option:checked').innerText(), `${width} × ${height} mm`);
+            assert.equal(await p.locator('.horiz').innerText(), `${width} mm`);
+            assert.equal(await p.locator('.vert').innerText(), `${height} mm`);
+        }
+        assert.equal(await model.inputValue(), 'auto');
+        assert.equal(await paperangActions.count(), 0);
+        assert.equal(await p.locator('.printer-meta').count(), 0);
+        await p.getByRole('button', { name: 'Connect via Bluetooth' }).waitFor();
+        await p.getByText('Preview until connected').waitFor();
 
-        // 1. Auto-detect NIIMBOT D110 from default HP-6 selection
+        // 1. Auto-detect NIIMBOT D110 without selecting a model.
         await p.locator('.connect').click();
         await p.getByText(/75%/).waitFor();
         assert.equal(await p.locator('#model').inputValue(), '2'); // Switched to NIIMBOT D110
+        assert(await model.isDisabled());
+        assert(!await p.evaluate(() => window.lastRequestOptions.filters.some(
+            f => /Paperang|Miaomiaoji/.test(f.namePrefix))));
+        await checkSize(40, 14);
         await p.locator('.print').click();
         await p.getByText('Label printed.').waitFor();
         const niimbotFlat = await p.evaluate(() => window.writes.flat());
@@ -331,11 +345,14 @@ const { pathToFileURL } = require('node:url');
 
         // 2. Disconnect and auto-detect Phomemo M110
         await p.locator('.connect').click();
+        assert.equal(await model.inputValue(), 'auto');
+        await p.locator('#size').selectOption('0');
         await p.evaluate(() => { window.mockMode = 'phomemo'; window.writes = []; });
         await p.locator('.connect').click();
         await p.locator('.identity strong', { hasText: 'M110' }).waitFor();
         assert.equal(await p.locator('#model').inputValue(), '4'); // Switched to Phomemo M110 / M120
         await p.getByText('384 × 216 dots').waitFor();
+        await checkSize(50, 30);
         await p.locator('.print').click();
         await p.getByText('Label printed.').waitFor();
         const phomemoFlat = await p.evaluate(() => window.writes.flat());
@@ -356,6 +373,7 @@ const { pathToFileURL } = require('node:url');
         await p.locator('.connect').click();
         await p.locator('.identity strong', { hasText: 'P1_8842' }).waitFor();
         assert.equal(await p.locator('#model').inputValue(), '6');
+        await checkSize(50, 30);
         await p.locator('.print').click();
         await p.getByText('Label printed.').waitFor();
         const elephText = await p.evaluate(() => new TextDecoder().decode(new Uint8Array(window.writes.flat())));
@@ -368,6 +386,7 @@ const { pathToFileURL } = require('node:url');
         await p.locator('.connect').click();
         await p.locator('.identity strong', { hasText: 'GB02' }).waitFor();
         assert.equal(await p.locator('#model').inputValue(), '7');
+        await checkSize(58, 50);
         await p.locator('.print').click();
         await p.getByText('Label printed.').waitFor();
         const tinyFirst = await p.evaluate(() => window.writes[0]);
@@ -381,6 +400,12 @@ const { pathToFileURL } = require('node:url');
         await p.locator('.connect').click();
         await p.locator('.identity strong', { hasText: 'MXW01' }).waitFor();
         assert.equal(await p.locator('#model').inputValue(), '8');
+        await checkSize(50, 30);
+        assert((await p.locator('#size option').allTextContents()).includes('40 × 20 mm'));
+        await p.getByText('Continuous', { exact: true }).click();
+        await checkSize(58, 50);
+        await p.getByText('Die-cut', { exact: true }).click();
+        await checkSize(50, 30);
         await p.locator('.print').click();
         await p.getByText('Label printed.').waitFor();
         const v5xSummary = await p.evaluate(() => ({
@@ -393,12 +418,27 @@ const { pathToFileURL } = require('node:url');
         assert(v5xSummary.hasBulk, 'expected bulk writes on AE03');
         assert.equal(v5xSummary.last[3], 0xad);
 
-        // 6. Disconnect BLE and auto-detect Paperang P2 via WebUSB
+        // 6. Only a Paperang selection offers USB and Bluetooth Serial.
         await p.locator('.connect').click();
+        await model.selectOption('9');
+        assert.equal(await paperangActions.count(), 2);
+        await checkSize(57, 50);
+        await model.selectOption('5');
+        assert.equal(await paperangActions.count(), 0);
+        await checkSize(53, 50);
+        await p.getByText('Die-cut', { exact: true }).click();
+        await checkSize(50, 30);
+        await model.selectOption('auto');
+        assert.equal(await paperangActions.count(), 0);
+        await model.selectOption('10');
+        assert.equal(await paperangActions.count(), 2);
+        await checkSize(57, 50);
         await p.evaluate(() => { window.writes = []; });
         await p.locator('#connect-usb').click();
         await p.getByText(/88%/).waitFor();
         assert.equal(await p.locator('#model').inputValue(), '9'); // Switched to Paperang P2 (USB)
+        assert.equal(await paperangActions.count(), 0);
+        await checkSize(57, 50);
         await p.getByText('576 × 600 dots').waitFor();
         await p.locator('.print').click();
         await p.getByText('Label printed.').waitFor();
@@ -417,6 +457,8 @@ const { pathToFileURL } = require('node:url');
         await p.locator('#connect-serial').click();
         await p.getByText(/64%/).waitFor();
         assert.equal(await p.locator('#model').inputValue(), '10'); // Switched to Paperang P1 / D1
+        assert.equal(await paperangActions.count(), 0);
+        await checkSize(57, 50);
         await p.getByText('384 × 400 dots').waitFor();
         await p.locator('.print').click();
         await p.getByText('Label printed.').waitFor();
@@ -428,6 +470,23 @@ const { pathToFileURL } = require('node:url');
         assert(serialSummary.crc, 'expected Paperang CMD_SET_CRC_KEY over Web Serial');
         assert(serialSummary.bitmap, 'expected Paperang CMD_PRINT_BITMAP over Web Serial');
         assert.equal(serialSummary.last[2], 0x1a);
+
+        // Each Paperang connection needs its own browser API.
+        await p.locator('.disconnect').click();
+        for (const [usb, serial] of [[false, true], [true, false], [false, false]]) {
+            await model.selectOption('auto');
+            await p.evaluate(([usb, serial]) => {
+                navigator.usb.requestDevice = usb ? async () => {} : undefined;
+                navigator.serial.requestPort = serial ? async () => {} : undefined;
+            }, [usb, serial]);
+            await model.selectOption('9');
+            assert.equal(await p.locator('#connect-usb').count(), Number(usb));
+            assert.equal(await p.locator('#connect-serial').count(), Number(serial));
+            if (!usb && !serial) {
+                await p.getByText(/desktop Chrome or Edge/).waitFor();
+                assert.equal(await p.locator('.connect').count(), 0);
+            }
+        }
 
         assert.equal(pageErrors.length, 0);
         console.log('PASS autodetect (NIIMBOT D110 + Phomemo M110 + Eleph P1 + Cat Tiny + Fun Print V5X + Paperang P2 USB + Paperang P1 Web Serial)');

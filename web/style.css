@@ -30,7 +30,7 @@ main {display:grid;grid-template-columns:minmax(0,2fr) minmax(314px,1fr);gap:cla
     padding:clamp(28px,5vh,68px) 0}
 .editor,aside,fieldset,.adjust>div {min-width:0}
 .stage {position:relative;min-height:clamp(310px,38vh,420px);background:var(--stage);border-radius:10px}
-.spec,.measure,output {color:var(--muted);font-size:.82rem;font-variant-numeric:tabular-nums}
+.spec,.measure,output,.size-note {color:var(--muted);font-size:.82rem;font-variant-numeric:tabular-nums}
 .spec {position:absolute;top:16px;left:20px;right:20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .box-meta {opacity:.85}
 .paper-zone {position:absolute;inset:50px 12% 70px 10%;display:grid;place-items:center;container-type:size}
@@ -102,17 +102,28 @@ input[type=range] {display:block;width:100%;height:44px;margin:10px 0 0;accent-c
 .upload span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
 .upload strong {font-weight:600;white-space:nowrap;color:var(--accent)}
 .printer {padding-bottom:26px;border-bottom:1px solid var(--line)}
-.printer .line {margin-bottom:13px}
-.printer select {margin-bottom:8px}
+.printer .line {min-height:32px}
+.printer select {margin:8px 0;font-weight:550}
+.printer select:disabled {opacity:1;color:var(--ink);background:var(--track)}
+.connection-state {display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.82rem}
+.connection-state::before {content:"";width:6px;height:6px;border:1px solid currentColor;border-radius:50%}
+.printer>.connect,.connection-actions {margin-top:12px;width:100%}
+.connection-actions {display:flex;flex-wrap:wrap;gap:8px}
+.connection-actions button,.printer>.connect {min-height:42px}
+.connection-actions button {flex:1 0 auto;padding:0 10px}
+.connection-actions .serial {border:1px solid var(--accent);color:var(--accent)}
+.printer .disconnect {min-height:32px;padding:0 8px;font-size:.84rem;border:1px solid var(--line);background:var(--surface);color:var(--accent)}
+.printer .disconnect:not(:disabled):hover {background:var(--track);filter:none}
+.printer .error {margin-top:10px}
+.model-guide {grid-template-columns:1fr auto;gap:0;font-size:.84rem}
+.model-guide>* {padding:6px 0;border-bottom:1px solid var(--line)}
+.model-guide dt {padding-right:10px}
 .printer-meta {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-size:.82rem;color:var(--muted)}
 .status-pill {font-size:.74rem;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--track);color:var(--muted);white-space:nowrap}
 .status-pill.verified {background:var(--selected);color:var(--accent)}
+.identity,.identity-right {flex-wrap:wrap}
 .identity-right {display:flex;align-items:center;gap:8px}
 .conn-via {font-size:.76rem;font-weight:550;padding:2px 7px;border-radius:5px;background:var(--track);color:var(--muted);white-space:nowrap}
-.alt-connect {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:10px 0 12px}
-.alt-label {font-size:.84rem;color:var(--muted);margin-right:2px}
-.alt-btn {min-height:32px;padding:0 10px;font-size:.82rem;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
-.alt-btn svg {width:14px;height:14px;color:var(--accent)}
 .printer p,.identity,.testbar,.composer p,.action p {font-size:.92rem;line-height:1.5;color:var(--muted)}
 .printer strong,.identity strong {color:var(--ink);font-weight:600}
 .printer p+p,.composer p {margin-top:10px}
@@ -181,7 +192,6 @@ p.error,.action .error {color:var(--error)}
     .media,.printer {padding-bottom:18px}
     fieldset {margin-bottom:16px}
     .media,aside {padding-top:18px}
-    .printer .line {margin-bottom:9px}
     .link {font-size:.86rem}
     .adjust select {padding:0 6px}
 }

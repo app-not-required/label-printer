@@ -10,6 +10,7 @@ pub static P1: Driver = Driver {
     names: &[Identity::prefix("P1_", &["Eleph-label", "ToPrint"])],
     labels: &LABELS,
     tape: &TAPE,
+    default_continuous: false,
     default_label: 2,
     default_tape: 1,
     dimensions: dimensions,

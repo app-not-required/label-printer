@@ -31,6 +31,7 @@ pub static TINY: Driver = Driver {
     ],
     labels: &[],
     tape: &TAPE,
+    default_continuous: true,
     default_label: 0,
     default_tape: 1,
     dimensions: dimensions,
@@ -43,7 +44,7 @@ pub static V5X: Driver = Driver {
     id: "funprint_v5x",
     dpi: 203,
     model: "Fun Print MXW01 / X1 (V5X)",
-    summary: "58 mm roll & labels · Bluetooth LE",
+    summary: "58 mm roll · 40–50 mm labels",
     rotated: false,
     verified: false,
     names: &[
@@ -61,7 +62,8 @@ pub static V5X: Driver = Driver {
     ],
     labels: &LABELS,
     tape: &TAPE,
-    default_label: 0,
+    default_continuous: false,
+    default_label: 2,
     default_tape: 1,
     dimensions: dimensions,
     encode: encode_v5x,
@@ -93,8 +95,13 @@ mod browser {
 }
 
 // 58 mm thermal roll (48 mm / 384-dot printable head).
-pub const LABELS: [(usize, usize); 3] = [(30, 50), (50, 50), (80, 50)];
-pub const TAPE: [(usize, usize); 4] = [(30, 50), (50, 50), (80, 50), (100, 50)];
+pub const LABELS: [(usize, usize); 6] = [
+    (20, 40), (15, 50), (30, 50), (50, 50), (70, 50), (80, 50),
+];
+pub const TAPE: [(usize, usize); 8] = [
+    (30, 58), (50, 58), (80, 58), (100, 58),
+    (30, 50), (50, 50), (80, 50), (100, 50),
+];
 
 const HEAD_WIDTH: usize = 384;
 const ROW_BYTES: usize = HEAD_WIDTH / 8;
