@@ -8,7 +8,19 @@ I made this project because I didn't want to install an app on my phone just to 
 
 It runs completely in the browser—no account, no server, no phone app—and talks directly to the printer over Bluetooth. You can lay out multi-line text, images, and QR codes right on the label canvas and print straight from the page.
 
-It's built and tested for the **VCKHRRY HP6-C**, and might also work with other HP-6 or rebranded Bluetooth thermal printers that share the same protocol.
+It's built and hardware-tested for the **VCKHRRY HP6-C**, and now includes auto-detecting Web Bluetooth drivers for several popular thermal label printers:
+
+- **VCKHRRY HP6-C / HP-6** (`HP6-C`, `HP-6`) — hardware-tested
+- **Orgstra S001 / Snap & Tag** (`S001`)
+- **NIIMBOT D110** (`D110`, `D110-*`, `D110_*`)
+- **NIIMBOT D11 / D11S** (`D11`, `D11-*`, `D11S*`)
+- **Phomemo / Print Master M110 / M120 / M108** (`M110`, `M120`, `M108`, `Q042*`, etc.)
+- **Phomemo M02 / T02** (`M02`, `M02X`, `T02`, etc.)
+- **Eleph-label P1 (TSPL)** (`P1_*`)
+- **Cat / Pocket Printers (`51 78`)** (`GB01`–`GB03`, `GT01`, `GT02`, `MX02`–`MX12`, `Pocket Printer*`, `IprintIt*`, `SeznikNeo*`, etc.)
+- **Fun Print / iBleem V5X** (`MXW01`, `X1`, `X2`, `YT01`, `KERUI`, `BQ17`, `AI01`, etc.)
+
+Click **Connect printer** and the browser automatically identifies the printer model by its Bluetooth name and GATT service, switching the canvas and label sizes to match.
 
 Contributions are very welcome! If you want to add support for another printer, fix a bug, or improve the editor, feel free to open an issue or PR. See [DRIVERS.md](DRIVERS.md) for how printer drivers are structured.
 
@@ -33,4 +45,4 @@ There is also a small original macOS Swift CLI (`./label inspect`, `./label prev
 
 ## Credits
 
-The HP6-C packet format and label presets are based on [TiMini Print's HP6-C documentation](https://github.com/Dejniel/TiMini-Print/blob/361af97b7559fd7c8f77323b66ccd6a9388b6b44/docs/xeasylabel.md).
+Printer wire-protocol references and model presets were informed by [TiMini Print](https://github.com/Dejniel/TiMini-Print) (Apache-2.0), including its [XEasyLabel HP6-C](https://github.com/Dejniel/TiMini-Print/blob/361af97b7559fd7c8f77323b66ccd6a9388b6b44/docs/xeasylabel.md) and [Phomemo BLE](https://github.com/Dejniel/TiMini-Print/blob/master/docs/phomemo-ble.md) documentation. All Rust drivers and Web Bluetooth transports in this repository are implemented independently.

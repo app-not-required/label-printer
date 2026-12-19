@@ -1,5 +1,10 @@
 //! Built-in printer plug-ins. Add a module and one registry entry per protocol family.
+mod cat;
+mod eleph;
 mod hp6;
+mod niimbot;
+mod phomemo;
+mod s001;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stock {
@@ -13,6 +18,34 @@ pub struct Identity {
     pub bluetooth: &'static str,
     // Printed brands confirmed to use this name. A Bluetooth name alone cannot prove brand.
     pub brands: &'static [&'static str],
+    // When true, matches any advertised Bluetooth name starting with `bluetooth`.
+    pub prefix: bool,
+}
+
+impl Identity {
+    pub const fn exact(bluetooth: &'static str, brands: &'static [&'static str]) -> Self {
+        Self {
+            bluetooth,
+            brands,
+            prefix: false,
+        }
+    }
+
+    pub const fn prefix(bluetooth: &'static str, brands: &'static [&'static str]) -> Self {
+        Self {
+            bluetooth,
+            brands,
+            prefix: true,
+        }
+    }
+
+    pub fn matches(&self, name: &str) -> bool {
+        if self.prefix {
+            name.starts_with(self.bluetooth)
+        } else {
+            name == self.bluetooth
+        }
+    }
 }
 
 pub struct Driver {
@@ -32,15 +65,81 @@ pub struct Driver {
 
 #[cfg(target_arch = "wasm32")]
 pub struct Transport {
-    // Open the picker synchronously. Resolve with [battery or -1, name, device ID, maker, model, serial].
-    pub connect: fn(js_sys::Function, js_sys::Array) -> js_sys::Promise,
-    pub disconnect: fn(),
     // Resolve with battery percentage or -1 after the printer finishes.
     pub send: fn(js_sys::Array) -> js_sys::Promise,
     pub mac: Option<fn(&str, &[u8])>,
 }
 
-pub static DRIVERS: &[&Driver] = &[&hp6::DRIVER];
+pub static DRIVERS: &[&Driver] = &[
+    &hp6::DRIVER,
+    &s001::DRIVER,
+    &niimbot::D110,
+    &niimbot::D11,
+    &phomemo::M110,
+    &phomemo::M02,
+    &eleph::P1,
+    &cat::TINY,
+    &cat::V5X,
+];
+
+pub fn find_driver(id: &str) -> Option<usize> {
+    DRIVERS.iter().position(|d| d.id == id)
+}
+
+#[cfg(test)]
+pub fn match_drivers(name: &str) -> Vec<usize> {
+    let exact: Vec<usize> = DRIVERS
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.names.iter().any(|n| !n.prefix && n.matches(name)))
+        .map(|(i, _)| i)
+        .collect();
+    if !exact.is_empty() {
+        return exact;
+    }
+    DRIVERS
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.names.iter().any(|n| n.prefix && n.matches(name)))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn catalog_json() -> String {
+    let mut out = String::from("[");
+    for (i, d) in DRIVERS.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!("{{\"id\":\"{}\",\"names\":[", d.id));
+        for (j, n) in d.names.iter().enumerate() {
+            if j > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"bluetooth\":\"{}\",\"prefix\":{}}}",
+                n.bluetooth, n.prefix
+            ));
+        }
+        out.push_str("]}");
+    }
+    out.push(']');
+    out
+}
+
+#[cfg(target_arch = "wasm32")]
+pub mod auto {
+    use js_sys::{Function, Promise};
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen(module = "/web/bluetooth.js")]
+    extern "C" {
+        #[wasm_bindgen(js_name = autoConnect)]
+        pub fn connect(lost: Function, catalog_json: &str, preferred_driver: &str) -> Promise;
+        pub fn disconnect();
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -77,5 +176,45 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn matches_exact_and_prefix_bluetooth_names() {
+        assert_eq!(find_driver("hp6"), Some(0));
+        assert_eq!(match_drivers("HP6-C"), vec![find_driver("hp6").unwrap()]);
+        assert_eq!(match_drivers("S001"), vec![find_driver("s001").unwrap()]);
+        assert_eq!(
+            match_drivers("D110-1A2B"),
+            vec![find_driver("niimbot_d110").unwrap()]
+        );
+        assert_eq!(
+            match_drivers("D11S_9988"),
+            vec![find_driver("niimbot_d11").unwrap()]
+        );
+        assert_eq!(
+            match_drivers("M110"),
+            vec![find_driver("phomemo_m110").unwrap()]
+        );
+        assert_eq!(
+            match_drivers("Q042-ABCD"),
+            vec![find_driver("phomemo_m110").unwrap()]
+        );
+        assert_eq!(
+            match_drivers("T02"),
+            vec![find_driver("phomemo_m02").unwrap()]
+        );
+        assert_eq!(
+            match_drivers("P1_8842"),
+            vec![find_driver("eleph_p1").unwrap()]
+        );
+        assert_eq!(
+            match_drivers("GB02"),
+            vec![find_driver("cat_tiny").unwrap()]
+        );
+        assert_eq!(
+            match_drivers("MXW01"),
+            vec![find_driver("funprint_v5x").unwrap()]
+        );
+        assert!(match_drivers("UnknownDevice").is_empty());
     }
 }

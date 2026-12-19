@@ -5,15 +5,9 @@ pub static DRIVER: Driver = Driver {
     dpi: 203,
     model: "HP-6",
     names: &[
-        Identity {
-            bluetooth: "HP6-C",
-            brands: &["VCKHRRY"],
-        },
+        Identity::exact("HP6-C", &["VCKHRRY"]),
         // Candidate only. Require a matching service and valid status before enabling print.
-        Identity {
-            bluetooth: "HP-6",
-            brands: &[],
-        },
+        Identity::exact("HP-6", &[]),
     ],
     labels: &LABELS,
     tape: &[
@@ -36,23 +30,23 @@ pub static DRIVER: Driver = Driver {
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use crate::drivers::Transport;
-    use js_sys::{Array, Function, Promise};
+    use js_sys::{Array, Promise};
     use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen(module = "/web/bluetooth.js")]
+    extern "C" {
+        #[wasm_bindgen(js_name = sendJob)]
+        fn send(driver: &str, packets: Array) -> Promise;
+    }
 
     #[wasm_bindgen(module = "/web/hp6.js")]
     extern "C" {
-        fn connect(lost: Function, names: Array, query: Vec<u8>) -> Promise;
-        fn disconnect();
-        #[wasm_bindgen(js_name=printJob)]
-        fn send(query: Vec<u8>, packets: Array) -> Promise;
         #[wasm_bindgen(js_name=macAction)]
         fn mac(stock: &str, pixels: &[u8]);
     }
 
     pub const TRANSPORT: Transport = Transport {
-        connect: |lost, names| connect(lost, names, super::frame(16, 1, &[])),
-        disconnect,
-        send: |packets| send(super::frame(16, 1, &[]), packets),
+        send: |packets| send("hp6", packets),
         mac: Some(mac),
     };
 }

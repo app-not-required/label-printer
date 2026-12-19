@@ -1,4 +1,4 @@
-use crate::drivers::{DRIVERS, Stock};
+use crate::drivers::{DRIVERS, Stock, auto, catalog_json, find_driver};
 use dioxus::prelude::*;
 use js_sys::{Array, Function, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -317,19 +317,22 @@ struct Printer {
 }
 
 impl Printer {
-    fn read(value: JsValue, driver: &str) -> Self {
+    fn read_auto(value: JsValue, fallback_driver: usize) -> (usize, Self) {
         let data = Array::from(&value);
         let field = |i| data.get(i).as_string().unwrap_or_default();
-        let id = field(2);
-        Self {
-            battery: data.get(0).as_f64().unwrap_or(-1.) as i32,
-            name: field(1),
-            alias: nickname(driver, &id),
+        let driver_id = field(0);
+        let index = find_driver(&driver_id).unwrap_or(fallback_driver);
+        let id = field(3);
+        let printer = Self {
+            battery: data.get(1).as_f64().unwrap_or(-1.) as i32,
+            name: field(2),
+            alias: nickname(DRIVERS[index].id, &id),
             id,
-            maker: field(3),
-            model: field(4),
-            serial: field(5),
-        }
+            maker: field(4),
+            model: field(5),
+            serial: field(6),
+        };
+        (index, printer)
     }
     fn suffix(&self) -> String {
         let id = if self.serial.is_empty() {
@@ -394,20 +397,24 @@ fn PrinterPanel(
                         test.set(false);
                         message.set(String::new());
                         naming.set(String::new());
-                        if connected {(driver.transport.disconnect)();printer.set(None);return;}
+                        if connected {auto::disconnect();printer.set(None);return;}
                         busy.set(true);
                         let lost=Closure::once_into_js(move ||{
                             printer.set(None);
                             test.set(false);
                             message.set("Printer disconnected.".into());
                         });
-                        let names: Array=driver.names.iter().map(|n|JsValue::from_str(n.bluetooth)).collect();
-                        // Start the chooser during the user gesture.
-                        let selection=(driver.transport.connect)(lost.unchecked_into(),names);
+                        let catalog = catalog_json();
+                        let current = profile();
+                        // Start the unified auto-detect chooser during the user gesture.
+                        let selection=auto::connect(lost.unchecked_into(),&catalog,driver.id);
                         spawn(async move {
                             match JsFuture::from(selection).await {
                                 Ok(value)=>{
-                                    let device=Printer::read(value,driver.id);
+                                    let (detected, device)=Printer::read_auto(value,current);
+                                    if detected != current {
+                                        profile.set(detected);
+                                    }
                                     draft.set(device.alias.clone());
                                     printer.set(Some(device));
                                 }
@@ -439,7 +446,7 @@ fn PrinterPanel(
                         dt {"Bluetooth name"} dd {"{device.name}"}
                         dt {"Printer type"} dd {"{model}"}
                         if device.maker.is_empty() {
-                            if let Some(name)=driver.names.iter().find(|n|n.bluetooth==device.name && !n.brands.is_empty()){
+                            if let Some(name)=driver.names.iter().find(|n|n.matches(&device.name) && !n.brands.is_empty()){
                                 dt {"Possible brand"} dd {{name.brands.join(", ")}}
                             }
                         }
@@ -476,16 +483,16 @@ fn PrinterPanel(
                 } else if route!="web" && !mac {
                     p {"To print, open this page in a browser with Bluetooth access."}
                 }
-                for name in driver.names.iter().filter(|n|!n.brands.is_empty()) {
-                    p {class:"mapping", strong {{name.brands.join(", ")}} " appears as " strong {"{name.bluetooth}"} " over Bluetooth." }
+                if let Some(first) = driver.names.iter().find(|n| !n.brands.is_empty()) {
+                    p {class:"mapping", strong {{first.brands.join(", ")}} " appears as " strong {if first.prefix {"{first.bluetooth}*"} else {"{first.bluetooth}"}} " over Bluetooth. Connect auto-detects any supported model." }
                 }
                 details {
                     summary {"Which printer is mine?"}
-                    p {"Check the model underneath your printer. The {model} driver looks for these Bluetooth names."}
+                    p {"Connect printer automatically detects supported models by Bluetooth name and service. The {model} driver matches these Bluetooth names:"}
                     dl {
                         for name in driver.names.iter(){
                             dt {if name.brands.is_empty() {"Other possible name"} else {{name.brands.join(", ")}}}
-                            dd {"{name.bluetooth}"}
+                            dd {if name.prefix {"{name.bluetooth}*"} else {"{name.bluetooth}"}}
                         }
                     }
                     p {"Several brands can share a Bluetooth name. If two printers look alike, switch off the others before connecting."}

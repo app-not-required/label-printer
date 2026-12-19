@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node Tests/browser.cjs && node Tests/editor.cjs"
+    "test": "node Tests/browser.cjs && node Tests/editor.cjs && node Tests/autodetect.cjs"
   },
   "devDependencies": {
     "@fontsource/atkinson-hyperlegible": "5.3.1",
