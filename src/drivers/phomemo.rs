@@ -4,6 +4,9 @@ pub static M110: Driver = Driver {
     id: "phomemo_m110",
     dpi: 203,
     model: "Phomemo M110 / M120",
+    summary: "30–50 mm labels · Bluetooth LE",
+    rotated: false,
+    verified: false,
     names: &[
         Identity::exact("M110", &["Phomemo", "Print Master"]),
         Identity::exact("M110S", &["Phomemo", "Print Master"]),
@@ -40,6 +43,9 @@ pub static M02: Driver = Driver {
     id: "phomemo_m02",
     dpi: 203,
     model: "Phomemo M02 / T02",
+    summary: "50 mm rolls & stickers · Bluetooth LE",
+    rotated: false,
+    verified: false,
     names: &[
         Identity::exact("M02", &["Phomemo"]),
         Identity::exact("M02C", &["Phomemo"]),

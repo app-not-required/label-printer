@@ -103,7 +103,16 @@ input[type=range] {display:block;width:100%;height:44px;margin:10px 0 0;accent-c
 .upload strong {font-weight:600;white-space:nowrap;color:var(--accent)}
 .printer {padding-bottom:26px;border-bottom:1px solid var(--line)}
 .printer .line {margin-bottom:13px}
-.printer select {margin-bottom:12px}
+.printer select {margin-bottom:8px}
+.printer-meta {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-size:.82rem;color:var(--muted)}
+.status-pill {font-size:.74rem;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--track);color:var(--muted);white-space:nowrap}
+.status-pill.verified {background:var(--selected);color:var(--accent)}
+.identity-right {display:flex;align-items:center;gap:8px}
+.conn-via {font-size:.76rem;font-weight:550;padding:2px 7px;border-radius:5px;background:var(--track);color:var(--muted);white-space:nowrap}
+.alt-connect {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:10px 0 12px}
+.alt-label {font-size:.84rem;color:var(--muted);margin-right:2px}
+.alt-btn {min-height:32px;padding:0 10px;font-size:.82rem;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.alt-btn svg {width:14px;height:14px;color:var(--accent)}
 .printer p,.identity,.testbar,.composer p,.action p {font-size:.92rem;line-height:1.5;color:var(--muted)}
 .printer strong,.identity strong {color:var(--ink);font-weight:600}
 .printer p+p,.composer p {margin-top:10px}

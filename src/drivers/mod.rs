@@ -53,6 +53,9 @@ pub struct Driver {
     pub id: &'static str,
     pub dpi: usize,
     pub model: &'static str,
+    pub summary: &'static str,
+    pub rotated: bool,
+    pub verified: bool,
     pub names: &'static [Identity],
     pub labels: &'static [(usize, usize)],
     pub tape: &'static [(usize, usize)],
@@ -159,7 +162,9 @@ mod tests {
     fn profiles_are_usable_and_unique() {
         let mut ids = std::collections::HashSet::new();
         for d in DRIVERS {
-            assert!(ids.insert(d.id) && d.dpi > 0 && !d.id.is_empty() && !d.model.is_empty());
+            assert!(ids.insert(d.id) && d.dpi > 0 && !d.id.is_empty() && !d.model.is_empty() && !d.summary.is_empty());
+            assert_eq!(d.verified, d.id == "hp6");
+            let _ = d.rotated;
             assert!(!d.names.is_empty() && d.names.iter().all(|n| !n.bluetooth.is_empty()));
             assert!(
                 d.names

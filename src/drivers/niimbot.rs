@@ -4,6 +4,9 @@ pub static D110: Driver = Driver {
     id: "niimbot_d110",
     dpi: 203,
     model: "NIIMBOT D110",
+    summary: "12–15 mm labels · Bluetooth LE",
+    rotated: true,
+    verified: false,
     names: &[
         Identity::exact("D110", &["NIIMBOT"]),
         Identity::prefix("D110-", &["NIIMBOT"]),
@@ -23,6 +26,9 @@ pub static D11: Driver = Driver {
     id: "niimbot_d11",
     dpi: 203,
     model: "NIIMBOT D11 / D11S",
+    summary: "12–15 mm labels · Bluetooth LE",
+    rotated: true,
+    verified: false,
     names: &[
         Identity::exact("D11", &["NIIMBOT"]),
         Identity::prefix("D11-", &["NIIMBOT"]),

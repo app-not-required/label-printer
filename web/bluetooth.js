@@ -519,7 +519,7 @@ export async function autoConnect(onLost, catalogJson, preferredDriver) {
             const server = await device.gatt.connect();
             if (link !== active) { server.disconnect(); throw new Error('Connection expired.'); }
             const [driverId, battery] = await detectAndSetup(link, server, device, catalog, preferredDriver);
-            return [driverId, battery, ...await readDeviceInfo(server, device)];
+            return [driverId, battery, ...await readDeviceInfo(server, device), 'ble'];
         }, 15000);
     } catch (e) {
         disconnect();
@@ -783,7 +783,7 @@ export async function connectSerial(onLost, preferredDriver) {
             const displayName = modelText || (driverId === 'paperang_p1' ? 'Paperang P1 (Serial)' : 'Paperang P2 (Serial)');
             const info = port.getInfo ? port.getInfo() : {};
             const deviceId = serial || info.bluetoothServiceClassId || `serial-${driverId}`;
-            return [driverId, battery, displayName, deviceId, 'Paperang', modelText, serial];
+            return [driverId, battery, displayName, deviceId, 'Paperang', modelText, serial, 'serial'];
         }, 12000);
     } catch (e) {
         disconnect();
@@ -870,7 +870,7 @@ export async function connectUsb(onLost, preferredDriver) {
             link.battery = battery;
             const displayName = modelText || (driverId === 'paperang_p1' ? 'Paperang P1' : 'Paperang P2');
             const deviceId = serial || `usb-${device.vendorId.toString(16)}-${device.productId.toString(16)}`;
-            return [driverId, battery, displayName, deviceId, device.manufacturerName || 'Paperang', modelText, serial];
+            return [driverId, battery, displayName, deviceId, device.manufacturerName || 'Paperang', modelText, serial, 'usb'];
         }, 12000);
     } catch (e) {
         disconnect();

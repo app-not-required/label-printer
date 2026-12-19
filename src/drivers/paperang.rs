@@ -4,13 +4,16 @@ pub static P2: Driver = Driver {
     id: "paperang_p2",
     dpi: 300,
     model: "Paperang P2 (USB / BT Serial)",
+    summary: "57 mm roll (300 dpi) · USB or BT Serial",
+    rotated: false,
+    verified: false,
     names: &[
         Identity::prefix("Paperang", &["Paperang"]),
         Identity::prefix("Miaomiaoji", &["Paperang"]),
     ],
-    labels: &LABELS,
+    labels: &[],
     tape: &TAPE,
-    default_label: 1,
+    default_label: 0,
     default_tape: 1,
     dimensions: dimensions_p2,
     encode: encode_p2,
@@ -22,10 +25,13 @@ pub static P1: Driver = Driver {
     id: "paperang_p1",
     dpi: 200,
     model: "Paperang P1 / D1 (USB / BT Serial)",
+    summary: "57 mm roll (200 dpi) · USB or BT Serial",
+    rotated: false,
+    verified: false,
     names: &[Identity::prefix("Paperang_P1", &["Paperang"])],
-    labels: &LABELS,
+    labels: &[],
     tape: &TAPE,
-    default_label: 1,
+    default_label: 0,
     default_tape: 1,
     dimensions: dimensions_p1,
     encode: encode_p1,
@@ -57,7 +63,6 @@ mod browser {
 }
 
 // 57 mm thermal roll (48 mm printable head: 576 dots @ 300 DPI for P2, 384 dots @ 200 DPI for P1/D1).
-pub const LABELS: [(usize, usize); 3] = [(30, 50), (50, 50), (80, 50)];
 pub const TAPE: [(usize, usize); 4] = [(30, 50), (50, 50), (80, 50), (100, 50)];
 
 const CRC_SEED: u32 = 0x3576_9521;

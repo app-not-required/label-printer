@@ -314,6 +314,7 @@ struct Printer {
     model: String,
     serial: String,
     battery: i32,
+    via: String,
 }
 
 impl Printer {
@@ -323,6 +324,7 @@ impl Printer {
         let driver_id = field(0);
         let index = find_driver(&driver_id).unwrap_or(fallback_driver);
         let id = field(3);
+        let via = field(7);
         let printer = Self {
             battery: data.get(1).as_f64().unwrap_or(-1.) as i32,
             name: field(2),
@@ -331,8 +333,16 @@ impl Printer {
             maker: field(4),
             model: field(5),
             serial: field(6),
+            via: if via.is_empty() { "ble".into() } else { via },
         };
         (index, printer)
+    }
+    fn via_label(&self) -> &'static str {
+        match self.via.as_str() {
+            "usb" => "USB",
+            "serial" => "Bluetooth Serial",
+            _ => "Bluetooth LE",
+        }
     }
     fn suffix(&self) -> String {
         let id = if self.serial.is_empty() {
@@ -356,6 +366,7 @@ fn icon(name: &str) -> Element {
         "invert" => "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 0v18",
         "plus" => "M12 5v14M5 12h14",
         "trash" => "M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13",
+        "usb" => "M12 3v14M8 7l4-4 4 4M7 13v2a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-1M7 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm10 0h2v2h-2zM12 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
         _ => "M6 6l12 12-6 4V2l6 4L6 18",
     };
     rsx! { svg { width:"18",height:"18",view_box:"0 0 24 24", fill:"none",stroke:"currentColor",stroke_width:"1.85",stroke_linecap:"round",stroke_linejoin:"round","aria-hidden":"true",path{d:"{path}"} } }
@@ -391,12 +402,17 @@ fn PrinterPanel(
     } else {
         "Connect printer"
     };
+    let connect_icon = if usb_only && usb_available {
+        "usb"
+    } else {
+        "bluetooth"
+    };
     let model = driver.model;
     rsx! {
         section {class:"printer",
             div {class:"line",
                 h2 {"Printer"}
-                if route=="ios" {
+                if route=="ios" && !usb_only {
                     a {class:"connect",href:"https://beacio.com/setup",target:"_blank",rel:"noopener noreferrer","iPhone setup"}
                 } else if route=="web" || mac || (usb_only && (usb_available || serial_available)) {
                     button {class:"connect",disabled:busy(),onclick:move |_|{
@@ -435,7 +451,7 @@ fn PrinterPanel(
                             }
                             busy.set(false);
                         });
-                    }, if !connected && !mac {{icon("bluetooth")}} "{connection}" }
+                    }, if !connected && !mac {{icon(connect_icon)}} "{connection}" }
                 }
             }
             if DRIVERS.len()>1 {
@@ -447,16 +463,26 @@ fn PrinterPanel(
                         option {value:"{i}",selected:i==profile(),"{d.model}"}
                     }
                 }
+                div {class:"printer-meta",
+                    span {"{driver.summary}"}
+                    span {class:if driver.verified {"status-pill verified"} else {"status-pill"},
+                        if driver.verified {"Tested"} else {"Untested"}
+                    }
+                }
             }
             if let Some(device)=printer() {
                 div {class:"identity",
                     strong {if device.alias.is_empty() {"{device.name}"} else {"{device.alias}"}}
-                    if device.battery>=0 { span {"Battery {device.battery}%"} }
+                    div {class:"identity-right",
+                        span {class:"conn-via","{device.via_label()}"}
+                        if device.battery>=0 { span {"Battery {device.battery}%"} }
+                    }
                 }
                 details {
                     summary {"Identify or rename"}
                     dl {
-                        dt {"Bluetooth name"} dd {"{device.name}"}
+                        dt {if device.via == "ble" {"Bluetooth name"} else {"Device name"}} dd {"{device.name}"}
+                        dt {"Connection"} dd {"{device.via_label()}"}
                         dt {"Printer type"} dd {"{model}"}
                         if device.maker.is_empty() {
                             if let Some(name)=driver.names.iter().find(|n|n.matches(&device.name) && !n.brands.is_empty()){
@@ -491,82 +517,95 @@ fn PrinterPanel(
                     }
                 }
             } else {
-                if route=="ios" {
+                if route=="ios" && !usb_only {
                     p {"Open the HTTPS page in Safari, enable beacio for this site and reload. Requires iOS 18 or later."}
-                } else if route!="web" && !mac {
-                    p {"To print, open this page in a browser with Bluetooth access."}
+                } else if usb_only && !usb_available && !serial_available {
+                    p {"Paperang requires desktop Chrome or Edge with WebUSB or Web Serial."}
+                } else if !usb_only && route!="web" && !mac {
+                    p {"To print, open this page in Chrome or Edge with Bluetooth access."}
                 }
-                if usb_available && !usb_only {
-                    button {class:"link",id:"connect-usb",disabled:busy(),onclick:move |_|{
-                        test.set(false);
-                        message.set(String::new());
-                        naming.set(String::new());
-                        busy.set(true);
-                        let lost=Closure::once_into_js(move ||{
-                            printer.set(None);
-                            test.set(false);
-                            message.set("Printer disconnected.".into());
-                        });
-                        let current = profile();
-                        let selection = auto::connect_usb(lost.unchecked_into(), driver.id);
-                        spawn(async move {
-                            match JsFuture::from(selection).await {
-                                Ok(value)=>{
-                                    let (detected, device)=Printer::read_auto(value,current);
-                                    if detected != current {
-                                        profile.set(detected);
+                if (usb_available && !usb_only) || (serial_available && (!usb_only || usb_available)) {
+                    div {class:"alt-connect",
+                        span {class:"alt-label", if usb_only {"Wireless:"} else {"Paperang:"}}
+                        if usb_available && !usb_only {
+                            button {class:"alt-btn",id:"connect-usb",disabled:busy(),onclick:move |_|{
+                                test.set(false);
+                                message.set(String::new());
+                                naming.set(String::new());
+                                busy.set(true);
+                                let lost=Closure::once_into_js(move ||{
+                                    printer.set(None);
+                                    test.set(false);
+                                    message.set("Printer disconnected.".into());
+                                });
+                                let current = profile();
+                                let selection = auto::connect_usb(lost.unchecked_into(), driver.id);
+                                spawn(async move {
+                                    match JsFuture::from(selection).await {
+                                        Ok(value)=>{
+                                            let (detected, device)=Printer::read_auto(value,current);
+                                            if detected != current {
+                                                profile.set(detected);
+                                            }
+                                            draft.set(device.alias.clone());
+                                            printer.set(Some(device));
+                                        }
+                                        Err(e)=>message.set(e.as_string().unwrap_or_else(||"Connection failed.".into()))
                                     }
-                                    draft.set(device.alias.clone());
-                                    printer.set(Some(device));
-                                }
-                                Err(e)=>message.set(e.as_string().unwrap_or_else(||"Connection failed.".into()))
-                            }
-                            busy.set(false);
-                        });
-                    },"Or connect Paperang via USB"}
-                }
-                if serial_available && (!usb_only || usb_available) {
-                    button {class:"link",id:"connect-serial",disabled:busy(),onclick:move |_|{
-                        test.set(false);
-                        message.set(String::new());
-                        naming.set(String::new());
-                        busy.set(true);
-                        let lost=Closure::once_into_js(move ||{
-                            printer.set(None);
-                            test.set(false);
-                            message.set("Printer disconnected.".into());
-                        });
-                        let current = profile();
-                        let selection = auto::connect_serial(lost.unchecked_into(), driver.id);
-                        spawn(async move {
-                            match JsFuture::from(selection).await {
-                                Ok(value)=>{
-                                    let (detected, device)=Printer::read_auto(value,current);
-                                    if detected != current {
-                                        profile.set(detected);
+                                    busy.set(false);
+                                });
+                            }, {icon("usb")} "USB"}
+                        }
+                        if serial_available && (!usb_only || usb_available) {
+                            button {class:"alt-btn",id:"connect-serial",disabled:busy(),onclick:move |_|{
+                                test.set(false);
+                                message.set(String::new());
+                                naming.set(String::new());
+                                busy.set(true);
+                                let lost=Closure::once_into_js(move ||{
+                                    printer.set(None);
+                                    test.set(false);
+                                    message.set("Printer disconnected.".into());
+                                });
+                                let current = profile();
+                                let selection = auto::connect_serial(lost.unchecked_into(), driver.id);
+                                spawn(async move {
+                                    match JsFuture::from(selection).await {
+                                        Ok(value)=>{
+                                            let (detected, device)=Printer::read_auto(value,current);
+                                            if detected != current {
+                                                profile.set(detected);
+                                            }
+                                            draft.set(device.alias.clone());
+                                            printer.set(Some(device));
+                                        }
+                                        Err(e)=>message.set(e.as_string().unwrap_or_else(||"Connection failed.".into()))
                                     }
-                                    draft.set(device.alias.clone());
-                                    printer.set(Some(device));
-                                }
-                                Err(e)=>message.set(e.as_string().unwrap_or_else(||"Connection failed.".into()))
-                            }
-                            busy.set(false);
-                        });
-                    },"Or connect Paperang via Bluetooth (Web Serial)"}
+                                    busy.set(false);
+                                });
+                            }, {icon("bluetooth")} "BT Serial"}
+                        }
+                    }
                 }
-                if let Some(first) = driver.names.iter().find(|n| !n.brands.is_empty()) {
-                    p {class:"mapping", strong {{first.brands.join(", ")}} " appears as " strong {if first.prefix {"{first.bluetooth}*"} else {"{first.bluetooth}"}} " over Bluetooth. Connect auto-detects any supported model." }
+                if usb_only {
+                    p {class:"mapping", "Connect over USB, or pair in your OS Bluetooth settings and connect with BT Serial. Model is auto-detected."}
+                } else if let Some(first) = driver.names.iter().find(|n| !n.brands.is_empty()) {
+                    p {class:"mapping", strong {{first.brands.join(", ")}} " appears as " strong {if first.prefix {"{first.bluetooth}*"} else {"{first.bluetooth}"}} ". Connect auto-detects any supported Bluetooth printer." }
                 }
                 details {
                     summary {"Which printer is mine?"}
-                    p {"Connect printer automatically detects supported models by Bluetooth name and service. The {model} driver matches these Bluetooth names:"}
-                    dl {
-                        for name in driver.names.iter(){
-                            dt {if name.brands.is_empty() {"Other possible name"} else {{name.brands.join(", ")}}}
-                            dd {if name.prefix {"{name.bluetooth}*"} else {"{name.bluetooth}"}}
+                    if usb_only {
+                        p {"Paperang P2 and P1/D1 connect via USB (VID 0x4348) or paired Bluetooth SPP in desktop Chrome or Edge. Model and head width are detected automatically after connecting."}
+                    } else {
+                        p {"Connect printer automatically detects supported Bluetooth models by name and service. The {model} driver matches:"}
+                        dl {
+                            for name in driver.names.iter(){
+                                dt {if name.brands.is_empty() {"Other possible name"} else {{name.brands.join(", ")}}}
+                                dd {if name.prefix {"{name.bluetooth}*"} else {"{name.bluetooth}"}}
+                            }
                         }
+                        p {"Several brands can share a Bluetooth name. If two printers look alike, switch off the others before connecting."}
                     }
-                    p {"Several brands can share a Bluetooth name. If two printers look alike, switch off the others before connecting."}
                     if mac { p {"Choose the printer in Label Printer Helper when you print."} }
                     else {p {"After connecting, open Identify or rename to check the device and give it a name."}}
                 }
@@ -724,9 +763,14 @@ pub fn App() -> Element {
         canvas_dims.set((w, h));
     }
     let dpi = driver.dpi;
-    let ratio = length as f64 / width as f64;
-    let percent_w = (w as f64 * 2540. / dpi as f64 / length as f64).min(100.);
-    let percent_h = (h as f64 * 2540. / dpi as f64 / width as f64).min(100.);
+    let (paper_w, paper_h) = if driver.rotated {
+        (length, width)
+    } else {
+        (width, length)
+    };
+    let ratio = paper_w as f64 / paper_h as f64;
+    let percent_w = (w as f64 * 2540. / dpi as f64 / paper_w as f64).min(100.);
+    let percent_h = (h as f64 * 2540. / dpi as f64 / paper_h as f64).min(100.);
 
     let current_items = items();
     let active_id = current_items
@@ -862,7 +906,7 @@ pub fn App() -> Element {
                     }
                     div {class:"paper-zone",
                         div {class:"paper",class:if tape {"tape"},
-                            style:"--ratio:{ratio};--paper:{length};",
+                            style:"--ratio:{ratio};--paper:{paper_w};",
                             img {src:"{png}",alt:"Label preview: {alt}",draggable:"false",style:"width:{percent_w}%;height:{percent_h}%"}
                             if !test() {
                                 div {class:"canvas-overlay",style:"width:{percent_w}%;height:{percent_h}%",
@@ -883,8 +927,8 @@ pub fn App() -> Element {
                                     div {class:"guide guide-h"}
                                 }
                             }
-                            span {class:"measure horiz","{length} mm"}
-                            span {class:"measure vert","{width} mm"}
+                            span {class:"measure horiz","{paper_w} mm"}
+                            span {class:"measure vert","{paper_h} mm"}
                         }
                     }
                     div {class:"drop-hint","Drop an image here"}
@@ -1204,10 +1248,13 @@ pub fn App() -> Element {
                             }
                         }
                     }
-                    label {r#for:"size",if tape {"Tape size"}else{"Label size"}}
+                    label {r#for:"size",if driver.labels.is_empty() {"Roll size"} else if tape {"Tape size"} else {"Label size"}}
                     select {id:"size",disabled:busy(),value:"{selected_size}",onchange:move |e|{index.set(e.value().parse().ok());message.set(String::new());},
                         for (i,(l,b)) in sizes.iter().enumerate(){
-                            option {value:"{i}",selected:i==selected_size,"{l} × {b} mm"}
+                            {
+                                let (ow, oh) = if driver.rotated { (*l, *b) } else { (*b, *l) };
+                                rsx! { option {value:"{i}",selected:i==selected_size,"{ow} × {oh} mm"} }
+                            }
                         }
                     }
                 }

@@ -4,6 +4,9 @@ pub static DRIVER: Driver = Driver {
     id: "s001",
     dpi: 203,
     model: "Orgstra S001",
+    summary: "12–15 mm labels · Bluetooth LE",
+    rotated: true,
+    verified: false,
     names: &[Identity::exact("S001", &["Orgstra", "Snap & Tag"])],
     labels: &LABELS,
     tape: &[

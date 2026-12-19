@@ -4,6 +4,9 @@ pub static TINY: Driver = Driver {
     id: "cat_tiny",
     dpi: 200,
     model: "Cat / Pocket Printer (51 78)",
+    summary: "58 mm thermal roll · Bluetooth LE",
+    rotated: false,
+    verified: false,
     names: &[
         Identity::exact("GB01", &["Cat Printer", "Tiny Print"]),
         Identity::exact("GB02", &["Cat Printer", "Tiny Print"]),
@@ -26,7 +29,7 @@ pub static TINY: Driver = Driver {
         Identity::prefix("ewtto ET-Z0504", &["Tiny Print"]),
         Identity::prefix("AZ-P2108X", &["Fun Print"]),
     ],
-    labels: &LABELS,
+    labels: &[],
     tape: &TAPE,
     default_label: 0,
     default_tape: 1,
@@ -40,6 +43,9 @@ pub static V5X: Driver = Driver {
     id: "funprint_v5x",
     dpi: 203,
     model: "Fun Print MXW01 / X1 (V5X)",
+    summary: "58 mm roll & labels · Bluetooth LE",
+    rotated: false,
+    verified: false,
     names: &[
         Identity::exact("MXW01", &["Fun Print", "iBleem"]),
         Identity::exact("MXW01-1", &["Fun Print", "iBleem"]),

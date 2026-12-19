@@ -4,6 +4,9 @@ pub static DRIVER: Driver = Driver {
     id: "hp6",
     dpi: 203,
     model: "HP-6",
+    summary: "12–15 mm labels · Bluetooth LE",
+    rotated: true,
+    verified: true,
     names: &[
         Identity::exact("HP6-C", &["VCKHRRY"]),
         // Candidate only. Require a matching service and valid status before enabling print.
