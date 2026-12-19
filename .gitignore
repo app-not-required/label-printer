@@ -1,0 +1,17 @@
+.build/
+.serena/
+.DS_Store
+
+/target/
+/dist/
+/node_modules/
+/.agents/
+/skills-lock.json
+*.log
+*.pcap
+*.pcapng
+*.btsnoop
+.env
+.env.*
+/captures/
+/private/

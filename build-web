@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if [ -x .build/cargo/bin/rustup ]; then
+    export RUSTUP_HOME="$PWD/.build/rustup" CARGO_HOME="$PWD/.build/cargo"
+    export PATH="$CARGO_HOME/bin:$PATH"
+fi
+export PATH="$PWD/.build/bin:$PATH"
+cargo test --locked
+# Keep local crate paths and account names out of the distributable binary.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home/build --remap-path-prefix=$PWD=/workspace"
+cargo build --locked --target wasm32-unknown-unknown --release
+mkdir -p dist
+wasm-bindgen --target web --no-typescript --out-dir .build/pkg target/wasm32-unknown-unknown/release/labelpress.wasm
+node web/bundle.mjs

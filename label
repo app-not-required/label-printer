@@ -1,0 +1,21 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h}"
+app="$PWD/.build/LabelProbe.app"
+bin="$app/Contents/MacOS/LabelProbe"
+if [[ ! -x "$bin" || main.swift -nt "$bin" || HP6.swift -nt "$bin" || Render.swift -nt "$bin" || Info.plist -nt "$bin" ]]; then
+    mkdir -p "$app/Contents/MacOS"
+    cp Info.plist "$app/Contents/"
+    swiftc main.swift HP6.swift Render.swift -o "$bin"
+    codesign -s - --force "$app"
+fi
+case "${1:-}" in
+    preview|help|--help|"") exec "$bin" "$@" ;;
+esac
+# Launch through macOS so Bluetooth permission belongs to this bundle.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+open -n -W --stdout "$log" --env "HP6_ID=${HP6_ID:-}" "$app" --args "$@"
+cat "$log"
+# open -W does not forward the exit code of the launched app.
+grep -q '^OK ' "$log"

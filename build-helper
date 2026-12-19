@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+app="$PWD/.build/Labelpress Helper.app"
+info="$app/Contents/Info.plist"
+mkdir -p "$app/Contents/MacOS"
+cp Info.plist "$info"
+plutil -replace CFBundleIdentifier -string local.vckhrry.LabelpressHelper "$info"
+plutil -replace CFBundleName -string 'Labelpress Helper' "$info"
+plutil -replace CFBundleExecutable -string LabelpressHelper "$info"
+plutil -insert CFBundleURLTypes -json '[{"CFBundleURLName":"local.vckhrry.label","CFBundleURLSchemes":["labelpress-hp6"],"CFBundleTypeRole":"Viewer"}]' "$info"
+swiftc -D MAC_HELPER main.swift HP6.swift MacHelper.swift -o "$app/Contents/MacOS/LabelpressHelper"
+codesign -s - --force "$app"
+codesign --verify "$app"
+open -n -W "$app" --args --register
